@@ -2,8 +2,8 @@
 // and the fuel that keeps the fire alive. This is where one resource is
 // spent to save another.
 
-import { FIRE, RECIPES, TORCH } from './config.js';
-import { shelterNear } from './world.js';
+import { FIRE, RECIPES, SHELTER, TORCH } from './config.js';
+import { isNight, litFireNear, shelterNear } from './world.js';
 
 /** Can the pack afford this recipe right now? */
 export function canCraft(player, key) {
@@ -92,7 +92,7 @@ export function tryCraft(state, key, events) {
   return null;
 }
 
-/** Burn fuel, flicker flames. Returns events (a fire going out). */
+/** Burn fuel, flicker flames. Rain makes a fire eat twice as fast. Returns events (a fire going out). */
 export function updateStructures(state, dt, events) {
   const { player, world } = state;
   for (let i = world.structures.length - 1; i >= 0; i -= 1) {
@@ -100,7 +100,8 @@ export function updateStructures(state, dt, events) {
     if (s.kind === 'campfire' && s.lit) {
       s.flame += dt * 9;
       s.burnIn += dt;
-      if (s.burnIn >= FIRE.burnSeconds) {
+      const burnSeconds = world.raining ? FIRE.burnSeconds / 2 : FIRE.burnSeconds;
+      if (s.burnIn >= burnSeconds) {
         s.burnIn = 0;
         if (player.inv.wood > 0) {
           player.inv.wood -= 1;
@@ -125,13 +126,21 @@ export function updateStructures(state, dt, events) {
   }
 }
 
-/** Sleep in a nearby shelter: skip to dawn, rested but hungry. */
+/**
+ * Sleep in a nearby shelter: skip to dawn, rested but hungry. Sleeping is
+ * only safe beside a lit campfire — without its light the wolves will find
+ * the shelter, so the fire is what the whole night turns on.
+ */
 export function trySleep(state, events) {
   const { player, world } = state;
-  const shelter = shelterNear(world, player.x, player.y, 90);
+  const shelter = shelterNear(world, player.x, player.y, SHELTER.radius);
   if (!shelter) return false;
-  if (world.cycle < 0.55) {
+  if (!isNight(world)) {
     events.push('cantSleep');
+    return false;
+  }
+  if (!litFireNear(world, player.x, player.y, FIRE.safeRadius)) {
+    events.push('cantSleepNoFire');
     return false;
   }
   player.sleeping = true;
@@ -139,12 +148,12 @@ export function trySleep(state, events) {
   return true;
 }
 
-/** Wake at dawn after sleeping: restore health, spend hunger. */
+/** Wake at dawn after sleeping: restore some health, spend hunger. */
 export function wakeUp(state) {
   const { player, world } = state;
   player.sleeping = false;
-  player.health = Math.min(100, player.health + 30);
-  player.hunger = Math.max(5, player.hunger - 25);
+  player.health = Math.min(100, player.health + 20);
+  player.hunger = Math.max(5, player.hunger - 35);
   player.warmth = 100;
   world.floats.push({ x: player.x, y: player.y - 34, text: 'Rested. Dawn breaks.', life: 1.6 });
 }

@@ -26,8 +26,10 @@ export function createInput() {
   return {
     held: new Set(),
     pressed: new Set(),
-    mouseX: 0,
-    mouseY: 0,
+    // The aim starts at the middle of the screen, not the top-left corner,
+    // so a keyboard-only player swings forward until the mouse moves.
+    mouseX: 480,
+    mouseY: 300,
     mouseDown: false,
     // The autopilot's override: when set, it replaces the real keys.
     virtual: null,
@@ -94,7 +96,8 @@ export function createInput() {
         right: h.has('right'),
         gather: h.has('gather'),
         eat: p.has('eat'),
-        swing: p.has('swing'),
+        // Holding the mouse keeps swinging; a single click swings once.
+        swing: p.has('swing') || this.mouseDown,
         craft1: p.has('craft1'),
         craft2: p.has('craft2'),
         craft3: p.has('craft3'),

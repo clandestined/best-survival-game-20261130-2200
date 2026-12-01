@@ -1,7 +1,7 @@
 // Emberfall Vale — the warden: movement, gathering, eating, swinging the
 // hatchet, and the health / hunger / warmth that make it survival.
 
-import { FIRE, FOOD, GATHER, PLAYER, TORCH, WORLD } from './config.js';
+import { FIRE, FOOD, GATHER, PLAYER, SHELTER, TORCH, WORLD } from './config.js';
 import { isNight, litFireNear, nearestNode, shelterNear } from './world.js';
 
 /** A fresh warden, standing by the standing stones at the vale's heart. */
@@ -38,7 +38,7 @@ export function createPlayer(x, y) {
   };
 }
 
-/** Push the player out of solid nodes (trees, rocks, pond edge, bounds). */
+/** Push the player out of solid nodes (trees, rocks, pond, bounds). */
 function collide(player, world) {
   const solids = [];
   for (const t of world.trees) if (t.hits > 0) solids.push({ x: t.x, y: t.y, r: 20 * t.size });
@@ -54,6 +54,16 @@ function collide(player, world) {
       player.y = s.y + (dy / d) * min;
     }
   }
+  // The pond is water, not a path: push the warden back to its shore.
+  const pond = world.pond;
+  const pdx = (player.x - pond.x) / pond.rx;
+  const pdy = (player.y - pond.y) / pond.ry;
+  const pd = pdx * pdx + pdy * pdy;
+  if (pd < 1) {
+    const d = Math.max(0.01, Math.sqrt(pd));
+    player.x = pond.x + (pdx / d) * pond.rx;
+    player.y = pond.y + (pdy / d) * pond.ry;
+  }
   player.x = Math.max(24, Math.min(WORLD.width - 24, player.x));
   player.y = Math.max(24, Math.min(WORLD.height - 24, player.y));
 }
@@ -63,7 +73,7 @@ export function updatePlayer(player, world, input, dt, events) {
   if (player.dead || player.sleeping) return;
   const night = isNight(world);
   const fire = litFireNear(world, player.x, player.y, FIRE.safeRadius);
-  const shelter = shelterNear(world, player.x, player.y, 90);
+  const shelter = shelterNear(world, player.x, player.y, SHELTER.radius);
 
   // Movement: WASD / arrows, normalised so diagonals are not faster.
   let mx = 0;
@@ -152,9 +162,14 @@ export function updatePlayer(player, world, input, dt, events) {
   }
 
   // Warmth: cold at night away from fire, warm beside one. A shelter
-  // counts as warm too. Freezing hurts; being warm and fed heals.
+  // counts as warm too, and a lit torch keeps some of the cold off — but
+  // rain bites harder, so a wet night far from fire is dangerous. Freezing
+  // hurts; being warm and fed heals.
   if (night && !fire && !shelter) {
-    player.warmth = Math.max(0, player.warmth - PLAYER.coldRate * dt);
+    let rate = PLAYER.coldRate;
+    if (world.raining) rate *= 1.5;
+    if (player.torchLit) rate *= 0.5;
+    player.warmth = Math.max(0, player.warmth - rate * dt);
   } else if (fire || shelter) {
     player.warmth = Math.min(PLAYER.maxWarmth, player.warmth + PLAYER.warmRate * dt);
   } else if (!night) {

@@ -154,7 +154,11 @@ export function updateWolves(state, dt, events) {
       wolf.stateT += dt;
       wolf.x += wolf.lungeX * WOLF.lungeSpeed * dt;
       wolf.y += wolf.lungeY * WOLF.lungeSpeed * dt;
-      if (d < 34 && wolf.attackCooldown <= 0) {
+      // Measure the bite after moving: a lunge that visibly touches must land.
+      const bdx = player.x - wolf.x;
+      const bdy = player.y - wolf.y;
+      const bd = Math.sqrt(bdx * bdx + bdy * bdy);
+      if (bd < 34 && wolf.attackCooldown <= 0) {
         wolf.attackCooldown = WOLF.attackCooldown;
         events.push({ type: 'wolfBite', wolf, damage: WOLF.attackDamage });
         wolf.state = 'circle';
@@ -170,8 +174,8 @@ export function updateWolves(state, dt, events) {
 /** The hatchet's swing: wolves caught in the arc take damage and are thrown back. */
 export function swingHitsWolves(state, events) {
   const { player } = state;
-  const reach = 58 + 16;
-  const arc = 1.9;
+  const reach = PLAYER.swingReach + PLAYER.radius;
+  const arc = PLAYER.swingArc;
   const aim = Math.atan2(player.aimY, player.aimX);
   for (let i = state.wolves.length - 1; i >= 0; i -= 1) {
     const wolf = state.wolves[i];

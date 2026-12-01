@@ -2,7 +2,7 @@
 // main.js and the headless self-test in selftest.js both drive this, so a
 // play-test exercises exactly what the player plays.
 
-import { WIN_DAY, WOLF } from './config.js';
+import { SHELTER, WIN_DAY, WOLF } from './config.js';
 import { tryCraft, trySleep, updateStructures, wakeUp } from './crafting.js';
 import { createPlayer, hurtPlayer, updatePlayer } from './player.js';
 import { makeRng } from './random.js';
@@ -45,12 +45,26 @@ export function stepGame(state, input, dt) {
   if (input.craft2) tryCraft(state, 'torch', events);
   if (input.craft3) tryCraft(state, 'shelter', events);
 
-  // Sleeping fast-forwards the night, ten times as fast.
+  // Sleeping fast-forwards the night, ten times as fast. The wolves keep
+  // hunting in real time: if the fire dies mid-sleep they close in, and a
+  // bite wakes the warden.
   if (player.sleeping) {
     const wEvents = updateWorld(world, dt * 10, state.rng);
+    updateStructures(state, dt, events);
+    updateWolves(state, dt, events);
+    for (const e of events) {
+      if (e && typeof e === 'object' && e.type === 'wolfBite') {
+        hurtPlayer(player, e.damage, e.wolf.x, e.wolf.y);
+        wakeUp(state);
+        events.push('hurt');
+        events.push('wokenByWolf');
+        world.shake = 1;
+      }
+    }
     for (const e of wEvents) {
       if (e === 'dawn') {
-        wakeUp(state);
+        // Only wake once: a wolf may already have woken the warden.
+        if (player.sleeping) wakeUp(state);
         events.push('dawn');
         if (world.day >= WIN_DAY) {
           state.won = true;
@@ -59,7 +73,10 @@ export function stepGame(state, input, dt) {
         }
       }
     }
-    updateStructures(state, dt, events);
+    if (player.dead && state.screen === 'play') {
+      state.screen = 'over';
+      events.push('lose');
+    }
     return events;
   }
 
@@ -91,6 +108,13 @@ export function stepGame(state, input, dt) {
     }
   }
 
+  // Bedding down beats gathering: pressing E beside a shelter at night
+  // sleeps, even when a tree or bush stands in reach. A failed attempt is
+  // never silent — trySleep reports why.
+  if (input.gather && isNight(world) && shelterNear(world, player.x, player.y, SHELTER.radius)) {
+    trySleep(state, events);
+  }
+
   updatePlayer(player, world, input, dt, events);
   // A swing that lands mid-animation hits wolves caught in its arc.
   if (events.includes('swingHit')) swingHitsWolves(state, events);
@@ -104,12 +128,6 @@ export function stepGame(state, input, dt) {
     }
   }
   updateStructures(state, dt, events);
-
-  // Pressing E beside a shelter at night beds down for the night. Gathering
-  // takes priority when a node is in reach.
-  if (input.gather && isNight(world) && !player.gatherTarget) {
-    if (shelterNear(world, player.x, player.y, 90)) trySleep(state, events);
-  }
 
   if (player.dead && state.screen === 'play') {
     state.screen = 'over';

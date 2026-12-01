@@ -77,6 +77,7 @@ export function createShotRunner(state, name, advance) {
     step() {
       if (this.done) return;
       if (name === 'cover') this.coverStep(state);
+      else if (name === 'cover2') this.coverStep(state);
       else if (name === 'day') this.dayStep(state);
       else if (name === 'night') this.nightStep(state);
       else this.buildStep(state);
@@ -89,7 +90,7 @@ export function createShotRunner(state, name, advance) {
       const world = state.world;
       if (this.phase === 0) {
         world.cycle = 0.15;
-        const v = gatherStep(state, { wood: 18, stone: 9, berries: 6 });
+        const v = gatherStep(state, { wood: 20, stone: 11, berries: 6 });
         if (!v) this.setPhase(1);
         else state.input.virtual = v;
       } else if (this.phase === 1) {
@@ -126,6 +127,26 @@ export function createShotRunner(state, name, advance) {
       } else if (this.phase === 2) {
         // Let the wolves close for a few seconds, then freeze mid-threat.
         state.input.virtual = { up: false, down: false, left: false, right: false, gather: false, swing: false, mouseX: 640, mouseY: 260 };
+        if (this.name === 'cover2') {
+          // Close-up challenger: the wolf lunges from just outside the
+          // firelight while the warden swings — the threat fills the frame.
+          if (this.phaseT > 1.2) {
+            const wolf = state.wolves[0];
+            if (wolf) {
+              wolf.x = p.x + 130;
+              wolf.y = p.y - 40;
+              wolf.state = 'lunge';
+              wolf.stateT = 0.25;
+              wolf.lungeX = -0.95;
+              wolf.lungeY = 0.3;
+            }
+            p.aimX = 0.95;
+            p.aimY = -0.3;
+            p.swingT = 0.14;
+            this.done = true;
+          }
+          return;
+        }
         if (this.phaseT > 4) {
           const wolf = state.wolves[1];
           if (wolf && wolf.state === 'circle') {
@@ -221,7 +242,7 @@ export function createShotRunner(state, name, advance) {
       const world = state.world;
       if (this.phase === 0) {
         world.cycle = 0.35;
-        const v = gatherStep(state, { wood: 19, stone: 10, berries: 6 });
+        const v = gatherStep(state, { wood: 22, stone: 12, berries: 6 });
         if (!v) this.setPhase(1);
         else state.input.virtual = v;
       } else if (this.phase === 1) {
@@ -233,7 +254,8 @@ export function createShotRunner(state, name, advance) {
         } else if (!hasShelter) {
           tryCraft(state, 'shelter', []);
         } else {
-          world.cycle = 0.52;
+          // Golden dusk: inside the sunset band, so the warm grade shows.
+          world.cycle = 0.56;
           const shelter = world.structures.find((s) => s.kind === 'shelter');
           if (shelter) {
             p.x = shelter.x + 10;

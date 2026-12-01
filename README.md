@@ -26,7 +26,7 @@ with any static server). No network, no build step, no install.
 | F | Eat a berry |
 | 1 | Build a campfire (5 wood + 3 stone) |
 | 2 | Light a torch (2 wood) |
-| 3 | Build a lean-to shelter (10 wood + 4 stone) |
+| 3 | Build a lean-to shelter (12 wood + 6 stone) |
 | M | Mute |
 
 ## The loop
@@ -34,10 +34,13 @@ with any static server). No network, no build step, no install.
 - **Gather → craft → survive.** Wood and stone become fire, light and
   shelter; berries become the food that keeps you walking.
 - **Day and night change what is safe.** At night the gloomwolves come out,
-  the cold bites, and only firelight holds the dark back.
+  the cold bites, and only firelight holds the dark back. Sleeping in a
+  shelter skips the night — but only beside a lit campfire, and if the fire
+  dies while you sleep, a wolf's bite wakes you.
 - **Every resource is a choice.** Wood fed to the campfire cannot become a
   shelter; a torch burns the wood that would have kept the fire alive.
-- **Weather.** Rain sweeps across the valley from the second day on.
+- **Weather.** Rain sweeps across the valley from the second day on: it
+  makes the cold bite harder and the campfire eat twice as fast.
 
 ## Structure
 

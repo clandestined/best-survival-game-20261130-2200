@@ -2,7 +2,7 @@
 // its light, drawn on one canvas, plus the HUD that lives in the DOM so its
 // text stays crisp at any size.
 
-import { FIRE, PLAYER, RECIPES, TORCH, VIEW, WORLD } from './config.js';
+import { DAY_PORTION, FIRE, PLAYER, RECIPES, TORCH, VIEW, WORLD } from './config.js';
 import { costText } from './crafting.js';
 import { isNight, lightLevel, litFireNear, timeLabel } from './world.js';
 
@@ -537,6 +537,16 @@ function drawFloats(ctx, world, cam) {
   }
 }
 
+/** How deep into dusk the world is: 0 in full day or night, 1 at sunset's heart. */
+function duskFactor(world) {
+  const start = DAY_PORTION * 0.92;
+  const end = DAY_PORTION + 0.06;
+  const c = world.cycle;
+  if (c < start || c > end) return 0;
+  const mid = (start + end) / 2;
+  return 1 - Math.abs(c - mid) / ((end - start) / 2);
+}
+
 function drawLighting(ctx, state, cam, light) {
   const { world, player } = state;
   const night = isNight(world);
@@ -570,6 +580,13 @@ function drawLighting(ctx, state, cam, light) {
   hole(player.x, player.y, 90, 0.5);
   if (night) hole(player.x, player.y, 220, 0.18);
   ctx.drawImage(lightCanvas, 0, 0);
+  // Dusk grade: a warm low-sun wash across the hour the light falls, so
+  // sunset exists instead of the sun simply switching off.
+  const dusk = duskFactor(world);
+  if (dusk > 0) {
+    ctx.fillStyle = `rgba(255, 150, 70, ${(0.13 * dusk).toFixed(3)})`;
+    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  }
   // Warm glow over the fires, so the light feels like firelight.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -610,8 +627,10 @@ function drawWolfMarkers(ctx, state, cam) {
     const sx = wolf.x - cam.x;
     const sy = wolf.y - cam.y;
     if (sx > -20 && sx < VIEW.width + 20 && sy > -20 && sy < VIEW.height + 20) continue;
+    // Clamped inside the HUD-safe frame: the top panels would hide a
+    // marker pinned to the screen's edge.
     const cx = Math.max(24, Math.min(VIEW.width - 24, sx));
-    const cy = Math.max(24, Math.min(VIEW.height - 24, sy));
+    const cy = Math.max(120, Math.min(VIEW.height - 24, sy));
     const pulse = 0.6 + 0.4 * Math.sin(state.frame * 0.15);
     ctx.fillStyle = `rgba(255, 60, 40, ${pulse})`;
     ctx.beginPath();
@@ -637,7 +656,7 @@ function drawWolfMarkers(ctx, state, cam) {
     ctx.fillStyle = 'rgba(255, 90, 60, 0.95)';
     ctx.font = 'bold 12px Georgia, serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`🐺 ${Math.round(nearestD)}m — ${nearest.state === 'lunge' ? 'IT LUNGES!' : 'eyes in the dark'}`, 14, VIEW.height - 86);
+    ctx.fillText(`Wolf ${Math.round(nearestD)}m — ${nearest.state === 'lunge' ? 'IT LUNGES!' : 'eyes in the dark'}`, 14, VIEW.height - 86);
   }
 }
 
@@ -687,7 +706,7 @@ export function updateHUD(state) {
     clockEl.style.transform = `rotate(${angle.toFixed(1)}deg)`;
   }
   const rainEl = $('hud-weather');
-  if (rainEl) rainEl.textContent = world.raining ? '🌧 Rain' : isNight(world) ? '🌙 Night' : '☀️ Clear';
+  if (rainEl) rainEl.textContent = world.raining ? 'Rain' : isNight(world) ? 'Night' : 'Clear';
 
   const setCount = (id, n) => {
     const el = $(id);
@@ -716,10 +735,12 @@ export function updateHUD(state) {
   const warnEl = $('hud-warning');
   if (warnEl) {
     let warn = '';
+    const fire = litFireNear(world, player.x, player.y, FIRE.safeRadius);
     if (player.dead) warn = '';
-    else if (player.hunger < 25) warn = '⚠ Hungry — press F to eat a berry';
-    else if (player.warmth < 25 && isNight(world)) warn = '⚠ Freezing — get to your campfire!';
-    else if (state.wolves.length > 0 && isNight(world)) warn = '⚠ Wolves are hunting — stay in the light!';
+    else if (player.hunger < 25) warn = '! Hungry — press F to eat a berry';
+    else if (player.warmth < 25 && isNight(world)) warn = '! Freezing — get to your campfire!';
+    else if (world.raining && isNight(world) && !fire) warn = '! Rain — the cold bites harder. Firelight is safety.';
+    else if (state.wolves.length > 0 && isNight(world)) warn = '! Wolves are hunting — stay in the light!';
     warnEl.textContent = warn;
   }
 }
@@ -743,8 +764,8 @@ export function objectiveFor(state) {
   if (state.won) return 'You survived Emberfall Vale! The dawn is yours.';
   if (isNight(world) && !hasFire && !player.torchLit) return 'Night! Find light — build a campfire (1) or a torch (2).';
   if (isNight(world) && state.wolves.length > 0) return 'Wolves circle — stay in the firelight, hatchet ready.';
-  if (!hasFire) return 'Gather 5 wood + 3 stone, then build a campfire (1) before dark.';
-  if (!hasShelter) return 'Campfire lit. Gather 10 wood + 4 stone for a shelter (3) to sleep the night.';
+  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dark.`;
+  if (!hasShelter) return `Campfire lit. Gather ${RECIPES.shelter.cost.wood} wood + ${RECIPES.shelter.cost.stone} stone for a shelter (3) to sleep the night — sleep needs the fire lit.`;
   if (world.day < 4) return `Safe for now. Survive until the dawn of Day 4 (now Day ${world.day}).`;
   return 'Hold on until dawn!';
 }

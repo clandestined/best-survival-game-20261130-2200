@@ -156,11 +156,12 @@ export function runSelfTest() {
       `hunger=${s.player.hunger.toFixed(1)} berries=${s.player.inv.berries}`);
   }
 
-  // 8 — sleeping in a shelter skips the night to dawn.
+  // 8 — sleeping in a shelter skips the night to dawn (beside a lit fire).
   {
     const s = createGame(7);
     s.screen = 'play';
-    s.player.inv = { wood: 20, stone: 12, berries: 0 };
+    s.player.inv = { wood: 25, stone: 15, berries: 0 };
+    tryCraft(s, 'campfire', []);
     tryCraft(s, 'shelter', []);
     const shelter = s.world.structures.find((st) => st.kind === 'shelter');
     s.player.x = shelter.x;
@@ -173,6 +174,23 @@ export function runSelfTest() {
     check('sleeping skips the night to dawn',
       slept && !s.player.sleeping && s.world.day === 2,
       `slept=${slept} sleeping=${s.player.sleeping} day=${s.world.day}`);
+  }
+
+  // 12 — sleeping without a lit campfire nearby is refused.
+  {
+    const s = createGame(7);
+    s.screen = 'play';
+    s.player.inv = { wood: 20, stone: 12, berries: 0 };
+    tryCraft(s, 'shelter', []);
+    const shelter = s.world.structures.find((st) => st.kind === 'shelter');
+    s.player.x = shelter.x;
+    s.player.y = shelter.y + 40;
+    s.world.cycle = 0.8;
+    const events = [];
+    const slept = trySleep(s, events);
+    check('sleep needs a lit campfire nearby',
+      !slept && !s.player.sleeping && events.includes('cantSleepNoFire'),
+      `slept=${slept} events=${events.join(',')}`);
   }
 
   // 9 — surviving to the dawn of day 4 wins.

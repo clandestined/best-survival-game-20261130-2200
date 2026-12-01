@@ -109,7 +109,6 @@ export function createWorld(seed) {
     day: 1,
     // Rain is scheduled per day from the seed: day 2 and later can rain.
     raining: false,
-    rainCheckedDay: 1,
     // Particles the world owns: embers, leaves, fireflies, rain.
     particles: [],
     floats: [],
@@ -160,9 +159,6 @@ export function updateWorld(world, dt, rng) {
   if (before < DAY_PORTION * 0.92 && world.cycle >= DAY_PORTION * 0.92) events.push('dusk');
   if (before < DAY_PORTION + 0.06 && world.cycle >= DAY_PORTION + 0.06) events.push('night');
   // Rain: on day 2+, inside the scheduled windows of the cycle.
-  if (world.day !== world.rainCheckedDay) {
-    world.rainCheckedDay = world.day;
-  }
   const rainyDay = world.day >= 2;
   const inWindow = rainyDay && WEATHER.rainWindows.some(([a, b]) => world.cycle >= a && world.cycle < b);
   if (inWindow && !world.raining) {

@@ -94,6 +94,17 @@ function handleEvents(events) {
       case 'fireOut':
         showToast(MESSAGES.fireOut);
         break;
+      case 'cantSleep':
+        showToast('Too early to sleep — wait for night.');
+        playSound(audio, 'cantCraft');
+        break;
+      case 'cantSleepNoFire':
+        showToast('Too dangerous to sleep without a lit campfire nearby.');
+        playSound(audio, 'cantCraft');
+        break;
+      case 'wokenByWolf':
+        showToast('A wolf’s bite wakes you!');
+        break;
       case 'torchOut':
         showToast(MESSAGES.torchOut);
         break;
@@ -147,7 +158,11 @@ if (shotName) {
   state.screen = 'play';
   const advance = (dt) => {
     const evs = stepGame(state, input.read(), dt);
-    void evs;
+    // The end-of-run stat line counts what the scenes actually did.
+    for (const e of evs) {
+      if (e === 'chop' || e === 'mine' || e === 'pick') state.stats.gathered += 1;
+      if (e === 'wolfFled') state.stats.drivenOff += 1;
+    }
     input.endFrame();
   };
   const runner = createShotRunner(state, shotName, advance);

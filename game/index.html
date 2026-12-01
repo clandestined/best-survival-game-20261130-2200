@@ -139,7 +139,7 @@
     </div>
     <div id="hud-clock-box" class="hud-panel">
       <div id="hud-clock"><div id="hud-clock-hand"></div></div>
-      <div><div id="hud-day">Day 1 — Day</div><div id="hud-weather">☀️ Clear</div></div>
+      <div><div id="hud-day">Day 1 — Day</div><div id="hud-weather">Clear</div></div>
     </div>
     <div id="hud-objective-box" class="hud-panel">
       <div class="cap">Warden's task</div>
@@ -150,10 +150,10 @@
     <div id="hud-controls">WASD move · E gather / sleep<br>Click / Space hatchet · F eat berry<br>1 campfire · 2 torch · 3 shelter · M mute</div>
     <div id="hud-bottom">
       <div id="hud-inventory">
-        <div class="inv-slot"><div class="icon">🪵</div><div class="name">Wood</div><div class="count" id="inv-wood">0</div></div>
-        <div class="inv-slot"><div class="icon">🪨</div><div class="name">Stone</div><div class="count" id="inv-stone">0</div></div>
-        <div class="inv-slot"><div class="icon">🫐</div><div class="name">Berries</div><div class="count" id="inv-berries">0</div></div>
-        <div class="inv-slot"><div class="icon">🔥</div><div class="name">Torch</div><div class="count" id="inv-torch">—</div></div>
+        <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="2" y="7" width="16" height="7" rx="3.5" fill="#8a6238"/><circle cx="5" cy="10.5" r="2.4" fill="#c9a06a"/><circle cx="5" cy="10.5" r="1.2" fill="#8a6238"/></svg></div><div class="name">Wood</div><div class="count" id="inv-wood">0</div></div>
+        <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><polygon points="4,15 6,5 13,3 17,10 14,16" fill="#8a8f96"/><polygon points="6,5 13,3 11,9" fill="#a8adb4"/></svg></div><div class="name">Stone</div><div class="count" id="inv-stone">0</div></div>
+        <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><ellipse cx="10" cy="11" rx="7" ry="6" fill="#3d7a33"/><circle cx="6.5" cy="9" r="2.6" fill="#d94f5c"/><circle cx="12" cy="7.5" r="2.6" fill="#d94f5c"/><circle cx="13.5" cy="13" r="2.6" fill="#d94f5c"/></svg></div><div class="name">Berries</div><div class="count" id="inv-berries">0</div></div>
+        <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 2 C12 6 15 8 15 12 A5 5 0 0 1 5 12 C5 8 8 6 10 2 Z" fill="#f59a2e"/><path d="M10 9 C11 10.5 12.5 11.5 12.5 13.5 A2.5 2.5 0 0 1 7.5 13.5 C7.5 11.5 9 10.5 10 9 Z" fill="#ffd76a"/></svg></div><div class="name">Torch</div><div class="count" id="inv-torch">—</div></div>
       </div>
       <div id="hud-craft">
         <div class="craft-item cant" id="craft-campfire"><span class="key">1</span><span class="cname">Campfire</span><div class="cost"></div></div>
@@ -169,7 +169,10 @@
     By day, gather wood, stone and berries from the pines and the rocks.
     Before dark, raise a campfire — its light is the only thing the
     gloomwolves fear. Build a shelter and sleep the night away, if you dare
-    to close your eyes. Survive until the dawn of the fourth day.</p>
+    to close your eyes. Night is cold: firelight and shelter keep you warm,
+    a torch helps a little, and rain makes the fire eat twice as fast.
+    Sleeping in a shelter needs a lit campfire nearby. Survive until the
+    dawn of the fourth day.</p>
     <div class="controls">
       <b>WASD / arrows</b> — walk &nbsp;·&nbsp; <b>E</b> — gather, or sleep by a shelter at night<br>
       <b>Click / Space</b> — swing the hatchet &nbsp;·&nbsp; <b>F</b> — eat a berry<br>

@@ -72,7 +72,7 @@ export const RECIPES = {
   shelter: {
     name: 'Lean-to shelter',
     key: '3',
-    cost: { wood: 10, stone: 4 },
+    cost: { wood: 12, stone: 6 },
     hint: 'Sleep here at night to skip to dawn, rested.',
   },
 };
@@ -80,6 +80,9 @@ export const RECIPES = {
 // A campfire eats one wood from the pack every so often to stay lit. When
 // the pack is empty the fire dies and the dark comes back.
 export const FIRE = { burnSeconds: 30, lightRadius: 270, safeRadius: 250 };
+
+// A shelter counts as warm and safe within this radius of its centre.
+export const SHELTER = { radius: 90 };
 
 // A torch burns one wood from the pack every so often while it is lit.
 export const TORCH = { burnSeconds: 30, lightRadius: 170, keepAway: 150 };
