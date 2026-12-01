@@ -829,7 +829,7 @@ export function updateHUD(state) {
     else if (player.hunger < 25) warn = '! Hungry — press F to eat a berry';
     else if (player.warmth < 25 && isNight(world)) warn = '! Freezing — get to your campfire!';
     else if (world.raining && isNight(world) && !fire) warn = '! Rain — the cold bites harder. Firelight is safety.';
-    else if (state.wolves.length > 0 && isNight(world)) warn = '! Wolves are hunting — stay in the light!';
+    else if (state.wolves.length > 0 && (isNight(world) || wolvesNear(state))) warn = '! Wolves are hunting — stay in the light!';
     warnEl.textContent = warn;
   }
 }
@@ -844,6 +844,24 @@ export function showToast(text) {
   showToast._t = setTimeout(() => el.classList.remove('show'), 3600);
 }
 
+/**
+ * A wolf close enough to threaten: inside 420px, the growl radius the game
+ * already uses for "you can hear them". The wolf lines used to be gated on
+ * night alone, so at dusk — when the cover is framed, wolves circling,
+ * night not yet true — the game claimed "Safe for now" with an empty
+ * warning line. Near wolves threaten whenever they are near, dusk or
+ * night; live play is unchanged, because wolves only exist at night there.
+ */
+export function wolvesNear(state) {
+  const { player } = state;
+  for (const w of state.wolves) {
+    const dx = w.x - player.x;
+    const dy = w.y - player.y;
+    if (dx * dx + dy * dy < 420 * 420) return true;
+  }
+  return false;
+}
+
 /** The objective line: what the warden should do next. */
 export function objectiveFor(state) {
   const { player, world } = state;
@@ -852,8 +870,15 @@ export function objectiveFor(state) {
   if (player.dead) return 'The vale claims another warden… Press R to try again.';
   if (state.won) return 'You survived Emberfall Vale! The dawn is yours.';
   if (isNight(world) && !hasFire && !player.torchLit) return 'Night! Find light — build a campfire (1) or a torch (2).';
-  if (isNight(world) && state.wolves.length > 0) return 'Wolves circle — stay in the firelight, hatchet ready.';
-  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dusk — and keep 1 wood spare so the fire lasts the night (feed it with E by the fire).`;
+  if (state.wolves.length > 0 && (isNight(world) || wolvesNear(state))) return 'Wolves circle — stay in the firelight, hatchet ready.';
+  if (!hasFire) {
+    // Rain halves the burn cycle (30s to 15s a wood), so a rainy night eats
+    // up to 3 wood from the pack where a dry one eats 1: the spare count
+    // follows the weather, or the advice teaches the wrong economy.
+    const spare = world.raining ? 3 : 1;
+    const weather = world.raining ? ' — rain burns the fire twice as fast' : '';
+    return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dusk — and keep ${spare} wood spare so the fire lasts the night${weather} (feed it with E by the fire).`;
+  }
   if (!hasShelter) return `Campfire lit — feed it with E so it lasts the night. Gather ${RECIPES.shelter.cost.wood} wood + ${RECIPES.shelter.cost.stone} stone for a shelter (3); sleep needs the fire lit.`;
   if (world.day < 4) return `Safe for now. Survive until the dawn of Day 4 (now Day ${world.day}).`;
   return 'Hold on until dawn!';

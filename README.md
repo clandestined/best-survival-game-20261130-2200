@@ -41,7 +41,7 @@ with any static server). No network, no build step, no install.
   shelter skips the night — but only beside a lit campfire, and the fire
   burns through the night at the same rate as the hours passing: if it runs
   out of wood while you sleep, a wolf's bite wakes you. Feed it with E, and
-  keep 1 wood in reserve before dusk — one night burns about that much.
+  keep 1 wood in reserve before dusk — one night burns about that much (3 in the rain, when the fire eats twice as fast).
 - **Every resource is a choice.** Wood fed to the campfire cannot become a
   shelter; a torch burns the wood that would have kept the fire alive.
 - **Weather.** Rain sweeps across the valley from the second day on: it

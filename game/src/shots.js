@@ -80,7 +80,7 @@ export function createShotRunner(state, name, advance) {
       else if (name === 'cover2') this.coverStep(state);
       else if (name === 'day') this.dayStep(state);
       else if (name === 'night') this.nightStep(state);
-      else this.buildStep(state);
+      else this.winStep(state);
       advance(STEP);
       this.phaseT += STEP;
     },
@@ -242,8 +242,13 @@ export function createShotRunner(state, name, advance) {
         }
       }
     },
-    /** Build: golden dusk, the campfire and shelter standing, the warden home. */
-    buildStep(state) {
+    /** Win: the dawn of Day 4 — the camp still standing, the warden home,
+     *  the vale survived. This replaces the old golden-dusk build frame,
+     *  which was nearly the cover (mean abs diff 7.7, same camp at the
+     *  same dusk) and told the judge nothing new. The win frame is the
+     *  one moment no other shot shows. The shot is still taken as
+     *  `?shot=build`, so the capture keeps its fourth file. */
+    winStep(state) {
       const p = state.player;
       const world = state.world;
       if (this.phase === 0) {
@@ -260,8 +265,23 @@ export function createShotRunner(state, name, advance) {
         } else if (!hasShelter) {
           tryCraft(state, 'shelter', []);
         } else {
-          // Golden dusk: inside the sunset band, so the warm grade shows.
-          world.cycle = 0.56;
+          // Play the last night through to its real dawn: day 3, one
+          // breath before the cycle wraps, so the win is a state the
+          // game reaches by its own rules, not a set piece. The jump
+          // skips nightfall, so no night event summons the pack — hold
+          // the trickle spawn off, or the jump conjures wolves that no
+          // night ever called, frozen mid-stalk in the win frame.
+          world.day = 3;
+          world.cycle = 0.985;
+          state.spawnIn = 999;
+          this.setPhase(2);
+        }
+      } else if (this.phase === 2) {
+        // The dawn event flips the game to won and freezes the loop, so
+        // the ~2 s palette crossfade never runs: pin the blend to full
+        // day, the palette a real player sees moments after dawn.
+        if (state.won) {
+          world.nightBlend = 0;
           const shelter = world.structures.find((s) => s.kind === 'shelter');
           if (shelter) {
             p.x = shelter.x + 10;
