@@ -79,8 +79,8 @@ export const RECIPES = {
 
 // A campfire eats one wood from the pack every so often to stay lit. When
 // the pack is empty the fire dies and the dark comes back. Standing beside
-// a lit fire and pressing E feeds it one wood by hand and restarts its
-// burn clock — the fuel the HUD's Fire slot shows.
+// a lit fire and pressing E feeds it one wood by hand and adds one full
+// burn cycle of fuel — the fuel the HUD's Fire slot shows.
 export const FIRE = { burnSeconds: 30, lightRadius: 270, safeRadius: 250, feedRadius: 70 };
 
 // A shelter counts as warm and safe within this radius of its centre.

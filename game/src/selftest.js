@@ -4,6 +4,7 @@
 // Open game/index.html?selftest=1 and read #selftest / the document title.
 
 import { createGame, stepGame } from './game.js';
+import { FIRE } from './config.js';
 import { tryCraft, tryFeed, trySleep } from './crafting.js';
 import { spawnNightWolves } from './wolves.js';
 
@@ -227,8 +228,12 @@ export function runSelfTest() {
       `health ${hp0} -> ${s.player.health.toFixed(1)}`);
   }
 
-  // 13 — feeding a lit fire spends one wood and restarts its burn clock.
-  // The feed is one E press: holding E must never drain the pack.
+  // 13 — feeding a lit fire spends one wood and ADDS one burn cycle of
+  // fuel: the fire must end with more than one cycle left, which a mere
+  // clock reset could never do. The feed is one E press: holding E must
+  // never drain the pack. Nodes nearby no longer block the feed — E
+  // prioritises a lit fire in range — so this test keeps the valley as
+  // it is instead of clearing it.
   {
     const s = createGame(7);
     s.screen = 'play';
@@ -238,15 +243,12 @@ export function runSelfTest() {
     fire.burnIn = 25;
     s.player.x = fire.x;
     s.player.y = fire.y + 30;
-    // Clear the nodes so E means "feed", not "gather".
-    s.world.trees = [];
-    s.world.rocks = [];
-    s.world.bushes = [];
     const wood0 = s.player.inv.wood;
     const all = runFor(s, 0.2, (st, i) => blankInput({ feed: i === 0 }));
-    check('feeding a lit fire spends wood and restarts the burn',
-      s.player.inv.wood === wood0 - 1 && fire.burnIn < 1 && all.includes('feedFire'),
-      `wood ${wood0} -> ${s.player.inv.wood}, burnIn=${fire.burnIn.toFixed(2)}`);
+    const remaining = FIRE.burnSeconds - fire.burnIn;
+    check('feeding a lit fire spends wood and adds a burn cycle',
+      s.player.inv.wood === wood0 - 1 && remaining > FIRE.burnSeconds && all.includes('feedFire'),
+      `wood ${wood0} -> ${s.player.inv.wood}, burnIn=${fire.burnIn.toFixed(2)}, remaining=${remaining.toFixed(1)}s of ${FIRE.burnSeconds}s`);
   }
 
   // 14 — sleeping burns the fire at the same rate as the night passing, and
@@ -275,9 +277,11 @@ export function runSelfTest() {
     wolf.stateT = 0;
     const events = [];
     const slept = trySleep(s, events);
-    // Start hurt so the bite-then-wake leaves a readable mark: the wake
-    // heals +20, which would cap a full-health warden back to 100 and hide
-    // the bite entirely (80 - 9 + 20 = 91).
+    // Start hurt so the bite-then-wake leaves a readable mark: a bite
+    // wake does NOT heal (only a dawn wake does), so a hurt warden stays
+    // hurt — one bite leaves 80 - 9 = 71, and a second wolf biting the
+    // same frame leaves less. The old wake healed +20, which would have
+    // capped a full-health warden back to 100 and hidden the bite.
     s.player.health = 80;
     const all = runFor(s, 6, () => blankInput());
     check('a dying fire mid-sleep lets a wolf wake the warden',

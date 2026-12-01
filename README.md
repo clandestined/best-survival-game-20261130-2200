@@ -24,7 +24,7 @@ with any static server). No network, no build step, no install.
 | --- | --- |
 | WASD / arrows | Walk |
 | E (hold) | Gather beside a tree, rock or berry bush; sleep beside a shelter at night |
-| E (press) | Feed a lit campfire one wood (restarts its burn clock; the Fire slot shows fuel) |
+| E (press) | Feed a lit campfire one wood (adds one burn cycle of fuel; the Fire slot shows fuel) |
 | Click / Space | Swing the hatchet |
 | F | Eat a berry |
 | 1 | Build a campfire (5 wood + 3 stone) |
@@ -41,7 +41,7 @@ with any static server). No network, no build step, no install.
   shelter skips the night — but only beside a lit campfire, and the fire
   burns through the night at the same rate as the hours passing: if it runs
   out of wood while you sleep, a wolf's bite wakes you. Feed it with E, and
-  keep 3–4 wood in reserve before dusk.
+  keep 1 wood in reserve before dusk — one night burns about that much.
 - **Every resource is a choice.** Wood fed to the campfire cannot become a
   shelter; a torch burns the wood that would have kept the fire alive.
 - **Weather.** Rain sweeps across the valley from the second day on: it

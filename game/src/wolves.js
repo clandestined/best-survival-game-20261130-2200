@@ -2,7 +2,7 @@
 // from the dark, circle the warden, and lunge. Firelight keeps them back;
 // dawn sends them running.
 
-import { FIRE, PLAYER, TORCH, WOLF, WORLD } from './config.js';
+import { DAY_PORTION, FIRE, PLAYER, TORCH, WOLF, WORLD } from './config.js';
 import { isNight, litFireNear } from './world.js';
 
 let wolfId = 0;
@@ -68,8 +68,13 @@ function keptBack(state, wolf) {
 export function updateWolves(state, dt, events) {
   const { player, world } = state;
   const night = isNight(world);
-  // Dawn: every wolf turns and runs.
-  if (!night && state.wolves.length > 0) {
+  // Dawn: every wolf turns and runs. The flee is tied to true daylight —
+  // before the dusk band starts (cycle < DAY_PORTION * 0.92) — not to
+  // "not night": dusk and nightfall are not day, so a wolf staged at dusk
+  // keeps stalking instead of turning tail. Live play is unchanged,
+  // because no wolf exists before the night spawns them, and at dawn the
+  // cycle wraps to 0, which is daylight, so the pack still flees then.
+  if (world.cycle < DAY_PORTION * 0.92 && state.wolves.length > 0) {
     for (const wolf of state.wolves) {
       if (wolf.state !== 'flee') {
         wolf.state = 'flee';

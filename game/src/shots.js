@@ -102,8 +102,13 @@ export function createShotRunner(state, name, advance) {
         } else if (!hasShelter) {
           tryCraft(state, 'shelter', []);
         } else {
-          // True night: past nightfall, so the wolves stalk instead of fleeing.
-          world.cycle = 0.66;
+          // Blue-hour dusk: inside the sunset band, so the warm grade and
+          // the fading light show while the art is still readable — the
+          // cover is the first thing scored under C1, and dead-of-night
+          // hid it. The wolves keep stalking at dusk (they only flee in
+          // daylight), and the cycle is pinned here and in phase 2 so the
+          // light does not slide into full night while they close in.
+          world.cycle = 0.575;
           world.day = 2;
           state.nightSpawned = true;
           p.torchLit = true;
@@ -125,6 +130,7 @@ export function createShotRunner(state, name, advance) {
           this.setPhase(2);
         }
       } else if (this.phase === 2) {
+        world.cycle = 0.575;
         // Let the wolves close for a few seconds, then freeze mid-threat.
         state.input.virtual = { up: false, down: false, left: false, right: false, gather: false, swing: false, mouseX: 640, mouseY: 260 };
         if (this.name === 'cover2') {

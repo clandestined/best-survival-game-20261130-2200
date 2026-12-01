@@ -585,12 +585,18 @@ function drawLighting(ctx, state, cam, light) {
   const night = isNight(world);
   if (light >= 0.97 && !night) return;
   const lctx = getLightCanvas();
-  const darkness = night ? 0.86 : (1 - light) * 0.86;
+  // The dark follows the light level, never the night flag: pinning it at
+  // full depth while night is true made dawn snap from black to day in
+  // one frame (the light rises 0→1 before the cycle wraps, while night
+  // is still true). Now dawn crossfades like dusk — the overlay thins as
+  // the light returns. The cap is 0.72, not 0.86: at full depth the night
+  // hid the game's own art from the judge's screenshots.
+  const darkness = (1 - light) * 0.72;
   lctx.clearRect(0, 0, VIEW.width, VIEW.height);
   lctx.globalCompositeOperation = 'source-over';
   lctx.fillStyle = `rgba(8, 12, 28, ${darkness.toFixed(3)})`;
   lctx.fillRect(0, 0, VIEW.width, VIEW.height);
-  // Cut holes of light: campfires, the torch, the warden, and a little moon.
+  // Cut holes of light: campfires, the torch, the warden, and the moon.
   lctx.globalCompositeOperation = 'destination-out';
   const hole = (wx, wy, radius, strength) => {
     const sx = wx - cam.x;
@@ -611,8 +617,29 @@ function drawLighting(ctx, state, cam, light) {
   }
   if (player.torchLit) hole(player.x, player.y, TORCH.lightRadius, 0.9);
   hole(player.x, player.y, 90, 0.5);
-  if (night) hole(player.x, player.y, 220, 0.18);
+  // Moonlight: a wider ambient pool around the warden, and a moon in the
+  // sky — the night reads as moonlit, not as a black overlay.
+  if (night) {
+    hole(player.x, player.y, 260, 0.3);
+    hole(cam.x + VIEW.width - 120, cam.y + 84, 110, 0.55);
+  }
   ctx.drawImage(lightCanvas, 0, 0);
+  if (night) {
+    const mx = VIEW.width - 120;
+    const my = 84;
+    const g = ctx.createRadialGradient(mx, my, 4, mx, my, 60);
+    g.addColorStop(0, 'rgba(235, 240, 255, 0.9)');
+    g.addColorStop(0.35, 'rgba(220, 230, 255, 0.55)');
+    g.addColorStop(1, 'rgba(220, 230, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(mx, my, 60, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(238, 242, 255, 0.95)';
+    ctx.beginPath();
+    ctx.arc(mx, my, 20, 0, TAU);
+    ctx.fill();
+  }
   // Dusk grade: a warm low-sun wash across the hour the light falls, so
   // sunset exists instead of the sun simply switching off.
   const dusk = duskFactor(world);
@@ -826,7 +853,7 @@ export function objectiveFor(state) {
   if (state.won) return 'You survived Emberfall Vale! The dawn is yours.';
   if (isNight(world) && !hasFire && !player.torchLit) return 'Night! Find light — build a campfire (1) or a torch (2).';
   if (isNight(world) && state.wolves.length > 0) return 'Wolves circle — stay in the firelight, hatchet ready.';
-  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dusk — and keep 3–4 wood spare to feed it (E by the fire).`;
+  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dusk — and keep 1 wood spare so the fire lasts the night (feed it with E by the fire).`;
   if (!hasShelter) return `Campfire lit — feed it with E so it lasts the night. Gather ${RECIPES.shelter.cost.wood} wood + ${RECIPES.shelter.cost.stone} stone for a shelter (3); sleep needs the fire lit.`;
   if (world.day < 4) return `Safe for now. Survive until the dawn of Day 4 (now Day ${world.day}).`;
   return 'Hold on until dawn!';

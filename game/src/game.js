@@ -59,9 +59,10 @@ export function stepGame(state, input, dt) {
       if (e && typeof e === 'object' && e.type === 'wolfBite') {
         hurtPlayer(player, e.damage, e.wolf.x, e.wolf.y);
         // Wake once: a second bite in the same frame still hurts, but
-        // must not wake (and heal) the warden twice.
+        // must not wake the warden twice. A bite wake does not heal —
+        // only a dawn wake does.
         if (player.sleeping) {
-          wakeUp(state);
+          wakeUp(state, false);
           events.push('wokenByWolf');
         }
         events.push('hurt');
@@ -71,7 +72,7 @@ export function stepGame(state, input, dt) {
     for (const e of wEvents) {
       if (e === 'dawn') {
         // Only wake once: a wolf may already have woken the warden.
-        if (player.sleeping) wakeUp(state);
+        if (player.sleeping) wakeUp(state, true);
         events.push('dawn');
         if (world.day >= WIN_DAY) {
           state.won = true;
