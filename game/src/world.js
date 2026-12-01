@@ -107,6 +107,12 @@ export function createWorld(seed) {
     // Clock: `cycle` runs 0..1 across one day+night; `day` counts dawns.
     cycle: 0.1,
     day: 1,
+    // Palette blend, 0 in full day to 1 in full night: it eases toward the
+    // night over ~2 game-seconds so nightfall blends instead of cutting in
+    // one frame. The day palette must not follow the light level — dusk
+    // shots are framed in daylight, and a light-driven blend would wash
+    // them toward night before the sun sets.
+    nightBlend: 0,
     // Rain is scheduled per day from the seed: day 2 and later can rain.
     raining: false,
     // Particles the world owns: embers, leaves, fireflies, rain.
@@ -155,6 +161,11 @@ export function updateWorld(world, dt, rng) {
     world.day += 1;
     events.push('dawn');
   }
+  // The night blend eases toward the night (or back to day at dawn) over
+  // ~2 game-seconds, so the palette crossfades instead of snapping.
+  const blendTarget = isNight(world) ? 1 : 0;
+  const blendStep = dt / 2;
+  world.nightBlend += Math.max(-blendStep, Math.min(blendStep, blendTarget - world.nightBlend));
   // Dusk and nightfall announcements, once each.
   if (before < DAY_PORTION * 0.92 && world.cycle >= DAY_PORTION * 0.92) events.push('dusk');
   if (before < DAY_PORTION + 0.06 && world.cycle >= DAY_PORTION + 0.06) events.push('night');

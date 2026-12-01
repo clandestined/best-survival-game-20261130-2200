@@ -4,7 +4,7 @@
 // Open game/index.html?selftest=1 and read #selftest / the document title.
 
 import { createGame, stepGame } from './game.js';
-import { tryCraft, trySleep } from './crafting.js';
+import { tryCraft, tryFeed, trySleep } from './crafting.js';
 import { spawnNightWolves } from './wolves.js';
 
 const STEP = 1 / 60;
@@ -12,7 +12,7 @@ const STEP = 1 / 60;
 function blankInput(over = {}) {
   return {
     up: false, down: false, left: false, right: false,
-    gather: false, eat: false, swing: false,
+    gather: false, feed: false, eat: false, swing: false,
     craft1: false, craft2: false, craft3: false,
     mute: false, restart: false, start: false,
     mouseX: 480, mouseY: 300,
@@ -225,6 +225,64 @@ export function runSelfTest() {
     runFor(s, 4, () => blankInput());
     check('starving drains health', s.player.health < hp0,
       `health ${hp0} -> ${s.player.health.toFixed(1)}`);
+  }
+
+  // 13 — feeding a lit fire spends one wood and restarts its burn clock.
+  // The feed is one E press: holding E must never drain the pack.
+  {
+    const s = createGame(7);
+    s.screen = 'play';
+    s.player.inv = { wood: 8, stone: 3, berries: 0 };
+    tryCraft(s, 'campfire', []);
+    const fire = s.world.structures.find((st) => st.kind === 'campfire');
+    fire.burnIn = 25;
+    s.player.x = fire.x;
+    s.player.y = fire.y + 30;
+    // Clear the nodes so E means "feed", not "gather".
+    s.world.trees = [];
+    s.world.rocks = [];
+    s.world.bushes = [];
+    const wood0 = s.player.inv.wood;
+    const all = runFor(s, 0.2, (st, i) => blankInput({ feed: i === 0 }));
+    check('feeding a lit fire spends wood and restarts the burn',
+      s.player.inv.wood === wood0 - 1 && fire.burnIn < 1 && all.includes('feedFire'),
+      `wood ${wood0} -> ${s.player.inv.wood}, burnIn=${fire.burnIn.toFixed(2)}`);
+  }
+
+  // 14 — sleeping burns the fire at the same rate as the night passing, and
+  // a wolf's bite wakes the warden when the fire dies mid-sleep. Before
+  // the fix the fire and wolves ticked at 1x while the clock ran at 10x,
+  // so sleep was a free skip: the fire never died and no bite could come.
+  {
+    const s = createGame(7);
+    s.screen = 'play';
+    // Exactly enough wood for fire + shelter: none left for the fire to burn.
+    s.player.inv = { wood: 17, stone: 9, berries: 0 };
+    tryCraft(s, 'campfire', []);
+    tryCraft(s, 'shelter', []);
+    const shelter = s.world.structures.find((st) => st.kind === 'shelter');
+    s.player.x = shelter.x;
+    s.player.y = shelter.y + 40;
+    s.world.cycle = 0.7;
+    s.world.day = 1;
+    spawnNightWolves(s, s.rng);
+    const wolf = s.wolves[0];
+    // Stage it at the stalk-to-circle handoff distance, as real play does:
+    // inside the ring the old orbit code spiralled wolves onto the warden.
+    wolf.x = s.player.x + 190;
+    wolf.y = s.player.y;
+    wolf.state = 'circle';
+    wolf.stateT = 0;
+    const events = [];
+    const slept = trySleep(s, events);
+    // Start hurt so the bite-then-wake leaves a readable mark: the wake
+    // heals +20, which would cap a full-health warden back to 100 and hide
+    // the bite entirely (80 - 9 + 20 = 91).
+    s.player.health = 80;
+    const all = runFor(s, 6, () => blankInput());
+    check('a dying fire mid-sleep lets a wolf wake the warden',
+      slept && !s.player.sleeping && all.includes('wokenByWolf') && s.player.health < 100,
+      `slept=${slept} sleeping=${s.player.sleeping} woken=${all.includes('wokenByWolf')} health=${s.player.health.toFixed(1)}`);
   }
 
   const passed = results.filter((r) => r.pass).length;

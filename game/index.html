@@ -25,7 +25,11 @@
     cursor: crosshair;
   }
   /* ---- HUD ---- */
-  #hud { position: absolute; inset: 0; pointer-events: none; font-size: 13px; }
+  /* The HUD lives exactly on the canvas (960x600), not on the whole wrap:
+     the wrap also holds the credit line below the canvas, and a HUD that
+     spans the wrap lets the inventory bar hang below the canvas and sit on
+     top of the credit. */
+  #hud { position: absolute; top: 0; left: 0; width: 960px; height: 600px; pointer-events: none; font-size: 13px; }
   .hud-panel {
     position: absolute;
     background: rgba(12, 18, 10, 0.72);
@@ -58,7 +62,7 @@
   #hud-objective-box .cap { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #d8cfae; }
   #hud-objective { font-size: 13px; font-style: italic; margin-top: 2px; line-height: 1.35; }
   #hud-warning {
-    position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+    position: absolute; top: 78px; left: 50%; transform: translateX(-50%);
     color: #ffb199; font-weight: bold; font-size: 13px;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   }
@@ -79,6 +83,9 @@
   .inv-slot .icon { font-size: 18px; }
   .inv-slot .name { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #d8cfae; }
   .inv-slot .count { font-size: 17px; font-weight: bold; }
+  /* The Fire slot shows fuel as "3w · 24s", which needs a wider slot. */
+  #hud-inventory .inv-slot.wide { width: 84px; }
+  #hud-inventory .inv-slot.wide .count { font-size: 13px; line-height: 24px; }
   #hud-craft { display: flex; gap: 8px; margin-left: auto; }
   .craft-item {
     width: 132px; padding: 6px 8px;
@@ -100,7 +107,7 @@
   }
   /* ---- overlays ---- */
   .overlay {
-    position: absolute; inset: 0; display: flex; flex-direction: column;
+    position: absolute; top: 0; left: 0; width: 960px; height: 600px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; text-align: center;
     background: rgba(8, 12, 8, 0.82); border-radius: 8px; padding: 30px;
   }
@@ -147,13 +154,14 @@
     </div>
     <div id="hud-warning"></div>
     <div id="hud-toast"></div>
-    <div id="hud-controls">WASD move · E gather / sleep<br>Click / Space hatchet · F eat berry<br>1 campfire · 2 torch · 3 shelter · M mute</div>
+    <div id="hud-controls">WASD move · E gather / feed fire / sleep<br>Click / Space hatchet · F eat berry<br>1 campfire · 2 torch · 3 shelter · M mute</div>
     <div id="hud-bottom">
       <div id="hud-inventory">
         <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><rect x="2" y="7" width="16" height="7" rx="3.5" fill="#8a6238"/><circle cx="5" cy="10.5" r="2.4" fill="#c9a06a"/><circle cx="5" cy="10.5" r="1.2" fill="#8a6238"/></svg></div><div class="name">Wood</div><div class="count" id="inv-wood">0</div></div>
         <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><polygon points="4,15 6,5 13,3 17,10 14,16" fill="#8a8f96"/><polygon points="6,5 13,3 11,9" fill="#a8adb4"/></svg></div><div class="name">Stone</div><div class="count" id="inv-stone">0</div></div>
         <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><ellipse cx="10" cy="11" rx="7" ry="6" fill="#3d7a33"/><circle cx="6.5" cy="9" r="2.6" fill="#d94f5c"/><circle cx="12" cy="7.5" r="2.6" fill="#d94f5c"/><circle cx="13.5" cy="13" r="2.6" fill="#d94f5c"/></svg></div><div class="name">Berries</div><div class="count" id="inv-berries">0</div></div>
         <div class="inv-slot"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 2 C12 6 15 8 15 12 A5 5 0 0 1 5 12 C5 8 8 6 10 2 Z" fill="#f59a2e"/><path d="M10 9 C11 10.5 12.5 11.5 12.5 13.5 A2.5 2.5 0 0 1 7.5 13.5 C7.5 11.5 9 10.5 10 9 Z" fill="#ffd76a"/></svg></div><div class="name">Torch</div><div class="count" id="inv-torch">—</div></div>
+        <div class="inv-slot wide"><div class="icon"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M10 2 C12 6 15 8 15 12 A5 5 0 0 1 5 12 C5 8 8 6 10 2 Z" fill="#e8641e"/><path d="M10 9 C11 10.5 12.5 11.5 12.5 13.5 A2.5 2.5 0 0 1 7.5 13.5 C7.5 11.5 9 10.5 10 9 Z" fill="#ffd76a"/></svg></div><div class="name">Fire</div><div class="count" id="inv-fire">—</div></div>
       </div>
       <div id="hud-craft">
         <div class="craft-item cant" id="craft-campfire"><span class="key">1</span><span class="cname">Campfire</span><div class="cost"></div></div>
@@ -168,13 +176,15 @@
     <p>You are Wren, the last ember-warden of a valley that forgot the sun.
     By day, gather wood, stone and berries from the pines and the rocks.
     Before dark, raise a campfire — its light is the only thing the
-    gloomwolves fear. Build a shelter and sleep the night away, if you dare
+    gloomwolves fear. Press E beside a lit campfire to feed it wood: a fire
+    with no wood in your pack dies, and a dead fire leaves you cold and
+    found. Build a shelter and sleep the night away, if you dare
     to close your eyes. Night is cold: firelight and shelter keep you warm,
     a torch helps a little, and rain makes the fire eat twice as fast.
     Sleeping in a shelter needs a lit campfire nearby. Survive until the
     dawn of the fourth day.</p>
     <div class="controls">
-      <b>WASD / arrows</b> — walk &nbsp;·&nbsp; <b>E</b> — gather, or sleep by a shelter at night<br>
+      <b>WASD / arrows</b> — walk &nbsp;·&nbsp; <b>E</b> — gather, feed a lit fire, or sleep by a shelter at night<br>
       <b>Click / Space</b> — swing the hatchet &nbsp;·&nbsp; <b>F</b> — eat a berry<br>
       <b>1</b> campfire &nbsp;·&nbsp; <b>2</b> torch &nbsp;·&nbsp; <b>3</b> shelter &nbsp;·&nbsp; <b>M</b> mute
     </div>

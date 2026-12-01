@@ -94,6 +94,13 @@ function handleEvents(events) {
       case 'fireOut':
         showToast(MESSAGES.fireOut);
         break;
+      case 'cantFeed':
+        showToast('No wood in your pack — gather some first.');
+        playSound(audio, 'cantFeed');
+        break;
+      case 'feedFire':
+        playSound(audio, 'feedFire');
+        break;
       case 'cantSleep':
         showToast('Too early to sleep — wait for night.');
         playSound(audio, 'cantCraft');
@@ -210,7 +217,7 @@ if (shotName) {
         acc -= STEP;
         const stepInput = first
           ? inp
-          : { ...inp, craft1: false, craft2: false, craft3: false, eat: false, swing: false };
+          : { ...inp, craft1: false, craft2: false, craft3: false, eat: false, swing: false, feed: false };
         first = false;
         handleEvents(stepGame(state, stepInput, STEP));
       }

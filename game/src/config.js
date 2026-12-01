@@ -61,7 +61,7 @@ export const RECIPES = {
     name: 'Campfire',
     key: '1',
     cost: { wood: 5, stone: 3 },
-    hint: 'Light + warmth. Wolves will not cross its glow.',
+    hint: 'Light + warmth. Wolves will not cross its glow. Press E beside it to feed it wood.',
   },
   torch: {
     name: 'Torch',
@@ -73,13 +73,15 @@ export const RECIPES = {
     name: 'Lean-to shelter',
     key: '3',
     cost: { wood: 12, stone: 6 },
-    hint: 'Sleep here at night to skip to dawn, rested.',
+    hint: 'Sleep here at night to skip to dawn, rested — but only while the fire burns. Feed it first.',
   },
 };
 
 // A campfire eats one wood from the pack every so often to stay lit. When
-// the pack is empty the fire dies and the dark comes back.
-export const FIRE = { burnSeconds: 30, lightRadius: 270, safeRadius: 250 };
+// the pack is empty the fire dies and the dark comes back. Standing beside
+// a lit fire and pressing E feeds it one wood by hand and restarts its
+// burn clock — the fuel the HUD's Fire slot shows.
+export const FIRE = { burnSeconds: 30, lightRadius: 270, safeRadius: 250, feedRadius: 70 };
 
 // A shelter counts as warm and safe within this radius of its centre.
 export const SHELTER = { radius: 90 };
@@ -120,7 +122,7 @@ export const MESSAGES = {
   night: 'Night. Stay in the light. Listen for growls.',
   rainStart: 'Rain sweeps in across the valley.',
   rainEnd: 'The rain passes.',
-  fireOut: 'Your campfire has gone out — feed it wood or rebuild it.',
+  fireOut: 'Your campfire has gone out — gather wood and rebuild it (1).',
   torchOut: 'Your torch guttered out.',
   wolfNear: 'Eyes in the dark…',
 };

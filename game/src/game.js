@@ -3,7 +3,7 @@
 // play-test exercises exactly what the player plays.
 
 import { SHELTER, WIN_DAY, WOLF } from './config.js';
-import { tryCraft, trySleep, updateStructures, wakeUp } from './crafting.js';
+import { tryCraft, tryFeed, trySleep, updateStructures, wakeUp } from './crafting.js';
 import { createPlayer, hurtPlayer, updatePlayer } from './player.js';
 import { makeRng } from './random.js';
 import { createWorld, isNight, shelterNear, updateWorld } from './world.js';
@@ -45,19 +45,26 @@ export function stepGame(state, input, dt) {
   if (input.craft2) tryCraft(state, 'torch', events);
   if (input.craft3) tryCraft(state, 'shelter', events);
 
-  // Sleeping fast-forwards the night, ten times as fast. The wolves keep
-  // hunting in real time: if the fire dies mid-sleep they close in, and a
-  // bite wakes the warden.
+  // Sleeping fast-forwards the night, ten times as fast. The fire and the
+  // wolves fast-forward with it, at the same rate as the hours passing:
+  // ticking them at 1x while the clock runs at 10x made sleep a free skip
+  // (the fire barely burned, the wolves barely moved, and the promised
+  // bite that wakes the warden could never arrive). Now a night's sleep
+  // costs the fire its fuel, and if it dies mid-sleep the wolves close in.
   if (player.sleeping) {
     const wEvents = updateWorld(world, dt * 10, state.rng);
-    updateStructures(state, dt, events);
-    updateWolves(state, dt, events);
+    updateStructures(state, dt * 10, events);
+    updateWolves(state, dt * 10, events);
     for (const e of events) {
       if (e && typeof e === 'object' && e.type === 'wolfBite') {
         hurtPlayer(player, e.damage, e.wolf.x, e.wolf.y);
-        wakeUp(state);
+        // Wake once: a second bite in the same frame still hurts, but
+        // must not wake (and heal) the warden twice.
+        if (player.sleeping) {
+          wakeUp(state);
+          events.push('wokenByWolf');
+        }
         events.push('hurt');
-        events.push('wokenByWolf');
         world.shake = 1;
       }
     }
@@ -108,10 +115,16 @@ export function stepGame(state, input, dt) {
     }
   }
 
+  // Feeding the fire beats sleeping when both are in reach only when the
+  // warden is not bedding down: beside a shelter at night, E sleeps, and
+  // the fire is fed by stepping to it (or by day). One verb per press.
+  const nearShelterAtNight = isNight(world) && shelterNear(world, player.x, player.y, SHELTER.radius);
+  if (input.feed && !nearShelterAtNight) tryFeed(state, events);
+
   // Bedding down beats gathering: pressing E beside a shelter at night
   // sleeps, even when a tree or bush stands in reach. A failed attempt is
   // never silent — trySleep reports why.
-  if (input.gather && isNight(world) && shelterNear(world, player.x, player.y, SHELTER.radius)) {
+  if (input.gather && nearShelterAtNight) {
     trySleep(state, events);
   }
 

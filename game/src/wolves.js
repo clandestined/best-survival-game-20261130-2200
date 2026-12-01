@@ -132,18 +132,32 @@ export function updateWolves(state, dt, events) {
       const len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
       const tangentX = -dy / len;
       const tangentY = dx / len;
+      // Hold the orbit: inside the ring the wolf drifts out, outside it it
+      // drifts in, so the ring is a stable orbit, not a spiral. The old
+      // sign was inverted — (circleRadius - d) — which pulled the wolf in
+      // below the ring and flung it out above it; at 10x sleep steps a
+      // wolf that slipped out accelerated away to thousands of pixels.
       const closing = keptBack(state, wolf) ? 0 : 26;
-      const approach = (WOLF.circleRadius - d) * 0.6 + closing;
+      const approach = (d - WOLF.circleRadius) * 0.6 + closing;
       wolf.x += (tangentX * WOLF.stalkSpeed * 0.8 + (dx / len) * approach) * dt;
       wolf.y += (tangentY * WOLF.stalkSpeed * 0.8 + (dy / len) * approach) * dt;
-      if (!keptBack(state, wolf) && d < WOLF.lungeRange && wolf.attackCooldown <= 0) {
+      // A lunge into the firelight is not a lunge the game promises: a
+      // warden standing in a lit fire's glow is safe, and the wolves know
+      // it — they circle and menace, but they do not cross the glow.
+      // Without this gate a wolf orbiting a sleeping warden slips outside
+      // the fire's radius on the far side and bites a player who did
+      // everything right, which breaks the "lit fire = safe sleep" promise
+      // the whole night turns on. The bite that wakes the warden must come
+      // from the fire dying, not from the orbit's geometry.
+      const playerSafe = litFireNear(world, player.x, player.y, FIRE.safeRadius) !== null;
+      if (!playerSafe && !keptBack(state, wolf) && d < WOLF.lungeRange && wolf.attackCooldown <= 0) {
         wolf.state = 'lunge';
         wolf.stateT = 0;
         wolf.lungeX = dx / len;
         wolf.lungeY = dy / len;
         events.push('lunge');
       }
-      if (wolf.stateT > 9 && !keptBack(state, wolf)) {
+      if (wolf.stateT > 9 && !playerSafe && !keptBack(state, wolf)) {
         // Impatient: lunge anyway from further out.
         wolf.state = 'lunge';
         wolf.stateT = 0;
@@ -152,12 +166,19 @@ export function updateWolves(state, dt, events) {
       }
     } else if (wolf.state === 'lunge') {
       wolf.stateT += dt;
+      // Measure the bite before moving as well as after: at 10x sleep
+      // steps a lunge covers 55px a frame, so a post-move check alone can
+      // jump clean past the warden (13px away, then 42px past) without the
+      // bite ever registering. The closest approach on the step is what
+      // counts — a sleeping warden must be woken by the bite the game
+      // promises.
+      const bdBefore = Math.hypot(player.x - wolf.x, player.y - wolf.y);
       wolf.x += wolf.lungeX * WOLF.lungeSpeed * dt;
       wolf.y += wolf.lungeY * WOLF.lungeSpeed * dt;
       // Measure the bite after moving: a lunge that visibly touches must land.
       const bdx = player.x - wolf.x;
       const bdy = player.y - wolf.y;
-      const bd = Math.sqrt(bdx * bdx + bdy * bdy);
+      const bd = Math.min(bdBefore, Math.sqrt(bdx * bdx + bdy * bdy));
       if (bd < 34 && wolf.attackCooldown <= 0) {
         wolf.attackCooldown = WOLF.attackCooldown;
         events.push({ type: 'wolfBite', wolf, damage: WOLF.attackDamage });

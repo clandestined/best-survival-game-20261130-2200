@@ -75,6 +75,7 @@ export function createInput() {
           left: !!v.left,
           right: !!v.right,
           gather: !!v.gather,
+          feed: !!v.feed,
           eat: !!v.eat,
           swing: !!v.swing,
           craft1: !!v.craft1,
@@ -95,6 +96,9 @@ export function createInput() {
         left: h.has('left'),
         right: h.has('right'),
         gather: h.has('gather'),
+        // E's press edge: feeding a fire is one press, one wood — holding E
+        // must never drain the pack. Gather above stays the held key.
+        feed: p.has('gather'),
         eat: p.has('eat'),
         // Holding the mouse keeps swinging; a single click swings once.
         swing: p.has('swing') || this.mouseDown,

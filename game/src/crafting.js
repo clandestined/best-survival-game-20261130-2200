@@ -3,7 +3,7 @@
 // spent to save another.
 
 import { FIRE, RECIPES, SHELTER, TORCH } from './config.js';
-import { isNight, litFireNear, shelterNear } from './world.js';
+import { isNight, litFireNear, nearestNode, shelterNear } from './world.js';
 
 /** Can the pack afford this recipe right now? */
 export function canCraft(player, key) {
@@ -124,6 +124,34 @@ export function updateStructures(state, dt, events) {
       }
     }
   }
+}
+
+/**
+ * Feed a lit campfire by hand: one E press beside it spends one wood from
+ * the pack and restarts its burn clock. A fire the player cannot feed is
+ * not a mechanic — it is a timer the player watches die — so the feed is
+ * a deliberate action, not an automatic drain: the player chooses between
+ * burning wood now or risking the dark later. Returns true when it fed.
+ *
+ * E is also the gather key, so gathering wins when a living node is in
+ * reach: the warden chops the tree she is standing at instead of feeding
+ * a fire that happens to be nearby.
+ */
+export function tryFeed(state, events) {
+  const { player, world } = state;
+  const fire = litFireNear(world, player.x, player.y, FIRE.feedRadius);
+  if (!fire) return false;
+  const near = nearestNode(world, player.x, player.y);
+  if (near && near.dist < near.reach + 26) return false;
+  if (player.inv.wood <= 0) {
+    events.push('cantFeed');
+    return false;
+  }
+  player.inv.wood -= 1;
+  fire.burnIn = 0;
+  events.push('feedFire');
+  world.floats.push({ x: fire.x, y: fire.y - 30, text: 'Fed the fire', life: 1.2 });
+  return true;
 }
 
 /**

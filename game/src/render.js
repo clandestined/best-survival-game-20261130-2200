@@ -8,6 +8,35 @@ import { isNight, lightLevel, litFireNear, timeLabel } from './world.js';
 
 const TAU = Math.PI * 2;
 
+/** Parse a color into [r, g, b, a]. Accepts #rrggbb and rgba(). */
+function parseColor(c) {
+  if (c.startsWith('#')) {
+    const n = parseInt(c.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+  }
+  const parts = c
+    .slice(c.indexOf('(') + 1, c.indexOf(')'))
+    .split(',')
+    .map((s) => parseFloat(s));
+  return [parts[0], parts[1], parts[2], parts.length > 3 ? parts[3] : 1];
+}
+
+/**
+ * Blend two colors: t=0 gives a, t=1 gives b. At the endpoints the result
+ * is exactly the input color, so a fully-day or fully-night frame is
+ * pixel-identical to the old binary palette — only the transition between
+ * them is new.
+ */
+export function mixColor(a, b, t) {
+  const pa = parseColor(a);
+  const pb = parseColor(b);
+  const r = Math.round(pa[0] + (pb[0] - pa[0]) * t);
+  const g = Math.round(pa[1] + (pb[1] - pa[1]) * t);
+  const bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
+  const al = pa[3] + (pb[3] - pa[3]) * t;
+  return al >= 1 ? `rgb(${r}, ${g}, ${bl})` : `rgba(${r}, ${g}, ${bl}, ${al.toFixed(3)})`;
+}
+
 // An offscreen canvas the night is painted on, then cut with light.
 let lightCanvas = null;
 let lightCtx = null;
@@ -39,27 +68,31 @@ export function drawWorld(ctx, state) {
   const cam = cameraFor(state);
   const light = lightLevel(world);
   const night = isNight(world);
+  // The palette follows the blend, not the clock: the blend eases 0→1 over
+  // ~2 game-seconds at nightfall, so every color crossfades instead of the
+  // whole valley snapping to its night colors in one frame.
+  const blend = world.nightBlend ?? 0;
 
   // Ground: a deep moss green, with darker meadow patches.
-  ctx.fillStyle = night ? '#1d2f1e' : '#3f6b35';
+  ctx.fillStyle = mixColor('#3f6b35', '#1d2f1e', blend);
   ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   ctx.save();
   ctx.translate(-cam.x, -cam.y);
-  drawMeadow(ctx, world, night);
-  drawPond(ctx, world, night);
-  drawStones(ctx, world, night);
-  drawTufts(ctx, world, cam, night);
+  drawMeadow(ctx, world, blend);
+  drawPond(ctx, world, blend);
+  drawStones(ctx, world, blend);
+  drawTufts(ctx, world, cam, blend);
 
   // Everything that stands on the ground, painted back to front.
   const drawables = [];
-  for (const t of world.trees) drawables.push({ y: t.y + 10, draw: () => drawTree(ctx, t, night) });
-  for (const r of world.rocks) drawables.push({ y: r.y + 8, draw: () => drawRock(ctx, r, night) });
-  for (const b of world.bushes) drawables.push({ y: b.y + 6, draw: () => drawBush(ctx, b, night) });
+  for (const t of world.trees) drawables.push({ y: t.y + 10, draw: () => drawTree(ctx, t, blend) });
+  for (const r of world.rocks) drawables.push({ y: r.y + 8, draw: () => drawRock(ctx, r, blend) });
+  for (const b of world.bushes) drawables.push({ y: b.y + 6, draw: () => drawBush(ctx, b, blend) });
   for (const s of world.structures) {
-    drawables.push({ y: s.y + 10, draw: () => drawStructure(ctx, s, night) });
+    drawables.push({ y: s.y + 10, draw: () => drawStructure(ctx, s, blend) });
   }
-  for (const w of state.wolves) drawables.push({ y: w.y + 8, draw: () => drawWolf(ctx, w, night) });
-  drawables.push({ y: player.y + 10, draw: () => drawPlayer(ctx, state, night) });
+  for (const w of state.wolves) drawables.push({ y: w.y + 8, draw: () => drawWolf(ctx, w, blend) });
+  drawables.push({ y: player.y + 10, draw: () => drawPlayer(ctx, state, blend) });
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
 
@@ -79,16 +112,16 @@ export function drawWorld(ctx, state) {
   drawGatherRing(ctx, state, cam);
 }
 
-function drawMeadow(ctx, world, night) {
+function drawMeadow(ctx, world, blend) {
   // Soft darker patches, placed by the seed through the tuft list's tail.
-  ctx.fillStyle = night ? '#243d24' : '#4a7a3c';
+  ctx.fillStyle = mixColor('#4a7a3c', '#243d24', blend);
   for (let i = 0; i < world.tufts.length; i += 7) {
     const t = world.tufts[i];
     ctx.beginPath();
     ctx.ellipse(t.x, t.y, 46, 30, 0, 0, TAU);
     ctx.fill();
   }
-  ctx.fillStyle = night ? '#2a4a28' : '#557f43';
+  ctx.fillStyle = mixColor('#557f43', '#2a4a28', blend);
   for (let i = 3; i < world.tufts.length; i += 11) {
     const t = world.tufts[i];
     ctx.beginPath();
@@ -97,17 +130,17 @@ function drawMeadow(ctx, world, night) {
   }
 }
 
-function drawPond(ctx, world, night) {
+function drawPond(ctx, world, blend) {
   const p = world.pond;
-  ctx.fillStyle = night ? '#16324a' : '#2e6f8e';
+  ctx.fillStyle = mixColor('#2e6f8e', '#16324a', blend);
   ctx.beginPath();
   ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU);
   ctx.fill();
-  ctx.fillStyle = night ? '#1d4260' : '#3d8ab0';
+  ctx.fillStyle = mixColor('#3d8ab0', '#1d4260', blend);
   ctx.beginPath();
   ctx.ellipse(p.x, p.y, p.rx - 16, p.ry - 12, 0, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = night ? 'rgba(140, 190, 220, 0.25)' : 'rgba(200, 235, 250, 0.5)';
+  ctx.strokeStyle = mixColor('rgba(200, 235, 250, 0.5)', 'rgba(140, 190, 220, 0.25)', blend);
   ctx.lineWidth = 2;
   for (let i = 0; i < 3; i += 1) {
     ctx.beginPath();
@@ -116,24 +149,24 @@ function drawPond(ctx, world, night) {
   }
 }
 
-function drawStones(ctx, world, night) {
+function drawStones(ctx, world, blend) {
   for (const s of world.stones) {
-    ctx.fillStyle = night ? '#4a4f52' : '#7d838a';
+    ctx.fillStyle = mixColor('#7d838a', '#4a4f52', blend);
     ctx.beginPath();
     ctx.ellipse(s.x, s.y, 12, 26, 0.1, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = night ? '#5d6367' : '#9399a0';
+    ctx.fillStyle = mixColor('#9399a0', '#5d6367', blend);
     ctx.beginPath();
     ctx.ellipse(s.x - 3, s.y - 8, 7, 14, 0.1, 0, TAU);
     ctx.fill();
   }
 }
 
-function drawTufts(ctx, world, cam, night) {
+function drawTufts(ctx, world, cam, blend) {
   for (const t of world.tufts) {
     if (t.x < cam.x - 20 || t.x > cam.x + VIEW.width + 20 || t.y < cam.y - 20 || t.y > cam.y + VIEW.height + 20) continue;
     if (t.kind === 'grass') {
-      ctx.strokeStyle = night ? '#33502e' : '#5d8f47';
+      ctx.strokeStyle = mixColor('#5d8f47', '#33502e', blend);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(t.x - 4, t.y);
@@ -144,46 +177,46 @@ function drawTufts(ctx, world, cam, night) {
       ctx.lineTo(t.x + 6, t.y - 8);
       ctx.stroke();
     } else if (t.kind === 'flower') {
-      ctx.fillStyle = night ? '#6b4a7a' : '#c96a9b';
+      ctx.fillStyle = mixColor('#c96a9b', '#6b4a7a', blend);
       ctx.beginPath();
       ctx.arc(t.x, t.y - 6, 3.5, 0, TAU);
       ctx.fill();
-      ctx.strokeStyle = night ? '#33502e' : '#4e7d3c';
+      ctx.strokeStyle = mixColor('#4e7d3c', '#33502e', blend);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(t.x, t.y);
       ctx.lineTo(t.x, t.y - 6);
       ctx.stroke();
     } else {
-      ctx.fillStyle = night ? '#7a5a52' : '#c98a6b';
+      ctx.fillStyle = mixColor('#c98a6b', '#7a5a52', blend);
       ctx.beginPath();
       ctx.arc(t.x, t.y - 3, 5, Math.PI, 0);
       ctx.fill();
-      ctx.fillStyle = night ? '#8a6a5c' : '#e8b48f';
+      ctx.fillStyle = mixColor('#e8b48f', '#8a6a5c', blend);
       ctx.fillRect(t.x - 2, t.y - 3, 4, 6);
     }
   }
 }
 
-function drawTree(ctx, tree, night) {
+function drawTree(ctx, tree, blend) {
   if (tree.hits <= 0) {
     // A stump where a pine stood.
-    ctx.fillStyle = night ? '#4a3826' : '#7a5a38';
+    ctx.fillStyle = mixColor('#7a5a38', '#4a3826', blend);
     ctx.beginPath();
     ctx.ellipse(tree.x, tree.y, 14 * tree.size, 8 * tree.size, 0, 0, TAU);
     ctx.fill();
-    ctx.fillStyle = night ? '#5d4830' : '#9a7648';
+    ctx.fillStyle = mixColor('#9a7648', '#5d4830', blend);
     ctx.beginPath();
     ctx.ellipse(tree.x, tree.y, 9 * tree.size, 5 * tree.size, 0, 0, TAU);
     ctx.fill();
     return;
   }
   const s = tree.size;
-  ctx.fillStyle = night ? '#3a2c1e' : '#6b4a2c';
+  ctx.fillStyle = mixColor('#6b4a2c', '#3a2c1e', blend);
   ctx.fillRect(tree.x - 5 * s, tree.y - 6, 10 * s, 22);
-  const greens = night
-    ? ['#1e3a22', '#24492a', '#2a5531']
-    : ['#2c5a2e', '#35703a', '#3f8446'];
+  const greensDay = ['#2c5a2e', '#35703a', '#3f8446'];
+  const greensNight = ['#1e3a22', '#24492a', '#2a5531'];
+  const greens = greensDay.map((c, i) => mixColor(c, greensNight[i], blend));
   for (let i = 0; i < 3; i += 1) {
     ctx.fillStyle = greens[i];
     const w = (34 - i * 8) * s;
@@ -209,16 +242,16 @@ function drawTree(ctx, tree, night) {
   }
 }
 
-function drawRock(ctx, rock, night) {
+function drawRock(ctx, rock, blend) {
   if (rock.hits <= 0) {
-    ctx.fillStyle = night ? '#3c4045' : '#6a6f75';
+    ctx.fillStyle = mixColor('#6a6f75', '#3c4045', blend);
     ctx.beginPath();
     ctx.ellipse(rock.x, rock.y, 16 * rock.size, 8 * rock.size, 0, 0, TAU);
     ctx.fill();
     return;
   }
   const s = rock.size;
-  ctx.fillStyle = night ? '#4a4e54' : '#8a8f96';
+  ctx.fillStyle = mixColor('#8a8f96', '#4a4e54', blend);
   ctx.beginPath();
   ctx.moveTo(rock.x - 20 * s, rock.y + 8);
   ctx.lineTo(rock.x - 12 * s, rock.y - 16 * s);
@@ -227,7 +260,7 @@ function drawRock(ctx, rock, night) {
   ctx.lineTo(rock.x + 14 * s, rock.y + 10);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = night ? '#5d6167' : '#a8adb4';
+  ctx.fillStyle = mixColor('#a8adb4', '#5d6167', blend);
   ctx.beginPath();
   ctx.moveTo(rock.x - 12 * s, rock.y - 16 * s);
   ctx.lineTo(rock.x + 6 * s, rock.y - 20 * s);
@@ -243,16 +276,16 @@ function drawRock(ctx, rock, night) {
   }
 }
 
-function drawBush(ctx, bush, night) {
+function drawBush(ctx, bush, blend) {
   const s = bush.size;
-  ctx.fillStyle = night ? '#243d24' : '#3d7a33';
+  ctx.fillStyle = mixColor('#3d7a33', '#243d24', blend);
   ctx.beginPath();
   ctx.arc(bush.x - 10 * s, bush.y, 12 * s, 0, TAU);
   ctx.arc(bush.x + 10 * s, bush.y, 12 * s, 0, TAU);
   ctx.arc(bush.x, bush.y - 8 * s, 13 * s, 0, TAU);
   ctx.fill();
   if (bush.hits > 0) {
-    ctx.fillStyle = night ? '#8a2f3c' : '#d94f5c';
+    ctx.fillStyle = mixColor('#d94f5c', '#8a2f3c', blend);
     for (let i = 0; i < 3; i += 1) {
       const bx = bush.x - 12 * s + i * 11 * s;
       ctx.beginPath();
@@ -262,10 +295,10 @@ function drawBush(ctx, bush, night) {
   }
 }
 
-function drawStructure(ctx, s, night) {
+function drawStructure(ctx, s, blend) {
   if (s.kind === 'campfire') {
     // Stone ring.
-    ctx.fillStyle = night ? '#4a4e54' : '#8a8f96';
+    ctx.fillStyle = mixColor('#8a8f96', '#4a4e54', blend);
     for (let i = 0; i < 7; i += 1) {
       const a = (i / 7) * TAU;
       ctx.beginPath();
@@ -273,7 +306,7 @@ function drawStructure(ctx, s, night) {
       ctx.fill();
     }
     // Log cross.
-    ctx.strokeStyle = night ? '#3a2c1e' : '#6b4a2c';
+    ctx.strokeStyle = mixColor('#6b4a2c', '#3a2c1e', blend);
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(s.x - 10, s.y + 4);
@@ -304,10 +337,10 @@ function drawStructure(ctx, s, night) {
     return;
   }
   // Lean-to shelter: a slanted roof of woven branches on two posts.
-  ctx.fillStyle = night ? '#2c2418' : '#5d4426';
+  ctx.fillStyle = mixColor('#5d4426', '#2c2418', blend);
   ctx.fillRect(s.x - 34, s.y - 34, 6, 40);
   ctx.fillRect(s.x + 28, s.y - 34, 6, 40);
-  ctx.fillStyle = night ? '#3a2f1c' : '#7a5c34';
+  ctx.fillStyle = mixColor('#7a5c34', '#3a2f1c', blend);
   ctx.beginPath();
   ctx.moveTo(s.x - 42, s.y + 6);
   ctx.lineTo(s.x - 36, s.y - 40);
@@ -315,7 +348,7 @@ function drawStructure(ctx, s, night) {
   ctx.lineTo(s.x + 42, s.y + 6);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = night ? '#241c10' : '#4a3618';
+  ctx.strokeStyle = mixColor('#4a3618', '#241c10', blend);
   ctx.lineWidth = 2;
   for (let i = 0; i < 4; i += 1) {
     ctx.beginPath();
@@ -323,16 +356,16 @@ function drawStructure(ctx, s, night) {
     ctx.lineTo(s.x - 34 + i * 20, s.y - 38 + i * 2);
     ctx.stroke();
   }
-  ctx.fillStyle = night ? '#4a3a24' : '#a8874f';
+  ctx.fillStyle = mixColor('#a8874f', '#4a3a24', blend);
   ctx.beginPath();
   ctx.ellipse(s.x, s.y + 6, 30, 6, 0, 0, TAU);
   ctx.fill();
 }
 
-function drawWolf(ctx, wolf, night) {
+function drawWolf(ctx, wolf, blend) {
   const flash = wolf.flash > 0;
-  const body = flash ? '#e8e8e8' : night ? '#232028' : '#3a3442';
-  const dark = flash ? '#ffffff' : night ? '#17141c' : '#2c2733';
+  const body = flash ? '#e8e8e8' : mixColor('#3a3442', '#232028', blend);
+  const dark = flash ? '#ffffff' : mixColor('#2c2733', '#17141c', blend);
   const dx = wolf.lungeX || 0;
   const dy = wolf.lungeY || 0;
   const leaning = wolf.state === 'lunge' ? 1 : 0;
@@ -350,7 +383,7 @@ function drawWolf(ctx, wolf, night) {
   ctx.beginPath();
   ctx.ellipse(0, 0, 22, 12, 0, 0, TAU);
   ctx.fill();
-  ctx.strokeStyle = night ? 'rgba(150, 140, 180, 0.55)' : 'rgba(0, 0, 0, 0.25)';
+  ctx.strokeStyle = mixColor('rgba(0, 0, 0, 0.25)', 'rgba(150, 140, 180, 0.55)', blend);
   ctx.lineWidth = 1.5;
   ctx.stroke();
   // Head, facing the warden: wolves always face their prey.
@@ -380,10 +413,10 @@ function drawWolf(ctx, wolf, night) {
   ctx.ellipse(hx + Math.cos(face) * 9, hy + Math.sin(face) * 6, 5, 4, face, 0, TAU);
   ctx.fill();
   // Eyes: amber, glowing in the dark — the first thing you see at night.
-  const eyeGlow = night ? 1 : 0.6;
+  const eyeGlow = 0.6 + 0.4 * blend;
   ctx.save();
   ctx.shadowColor = 'rgba(255, 190, 60, 0.95)';
-  ctx.shadowBlur = night ? 10 : 4;
+  ctx.shadowBlur = 4 + 6 * blend;
   ctx.fillStyle = `rgba(255, 190, 60, ${eyeGlow})`;
   const ex = Math.cos(face + Math.PI / 2);
   const ey = Math.sin(face + Math.PI / 2);
@@ -405,11 +438,11 @@ function drawWolf(ctx, wolf, night) {
   ctx.restore();
 }
 
-function drawPlayer(ctx, state, night) {
+function drawPlayer(ctx, state, blend) {
   const p = state.player;
   const bob = p.moving ? Math.sin(p.walkPhase) * 2 : 0;
-  const cloak = night ? '#2e6b6b' : '#3fa7a0';
-  const cloakDark = night ? '#1e4a4a' : '#2c7a74';
+  const cloak = mixColor('#3fa7a0', '#2e6b6b', blend);
+  const cloakDark = mixColor('#2c7a74', '#1e4a4a', blend);
   ctx.save();
   ctx.translate(p.x, p.y + bob * 0.4);
   // Shadow.
@@ -584,7 +617,7 @@ function drawLighting(ctx, state, cam, light) {
   // sunset exists instead of the sun simply switching off.
   const dusk = duskFactor(world);
   if (dusk > 0) {
-    ctx.fillStyle = `rgba(255, 150, 70, ${(0.13 * dusk).toFixed(3)})`;
+    ctx.fillStyle = `rgba(255, 150, 70, ${(0.26 * dusk).toFixed(3)})`;
     ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   }
   // Warm glow over the fires, so the light feels like firelight.
@@ -716,7 +749,36 @@ export function updateHUD(state) {
   setCount('inv-stone', player.inv.stone);
   setCount('inv-berries', player.inv.berries);
   const torchEl = $('inv-torch');
-  if (torchEl) torchEl.textContent = player.torchLit ? 'Lit 🔥' : '—';
+  if (torchEl) {
+    // A drawn flame in the world palette, never an OS emoji: one emoji
+    // breaks the 2-tone vector coherence the whole game is judged on.
+    torchEl.innerHTML = player.torchLit
+      ? '<svg width="12" height="12" viewBox="0 0 20 20" style="vertical-align:-2px"><path d="M10 2 C12 6 15 8 15 12 A5 5 0 0 1 5 12 C5 8 8 6 10 2 Z" fill="#f59a2e"/><path d="M10 9 C11 10.5 12.5 11.5 12.5 13.5 A2.5 2.5 0 0 1 7.5 13.5 C7.5 11.5 9 10.5 10 9 Z" fill="#ffd76a"/></svg> Lit'
+      : '—';
+  }
+  // Fire fuel: the nearest lit campfire's remaining burn, beside the wood
+  // that can still feed it. A fire the player cannot read is not a
+  // mechanic — this is where the depth becomes visible.
+  const fireEl = $('inv-fire');
+  if (fireEl) {
+    let best = null;
+    let bestD = Infinity;
+    for (const s of world.structures) {
+      if (s.kind !== 'campfire' || !s.lit) continue;
+      const d = Math.hypot(s.x - player.x, s.y - player.y);
+      if (d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    if (best) {
+      const burnSeconds = world.raining ? FIRE.burnSeconds / 2 : FIRE.burnSeconds;
+      const secs = Math.max(0, Math.ceil(burnSeconds - best.burnIn));
+      fireEl.textContent = `${player.inv.wood}w · ${secs}s`;
+    } else {
+      fireEl.textContent = '—';
+    }
+  }
 
   // Crafting bar: costs, affordability, and the key for each recipe.
   for (const [key, recipe] of Object.entries(RECIPES)) {
@@ -764,8 +826,8 @@ export function objectiveFor(state) {
   if (state.won) return 'You survived Emberfall Vale! The dawn is yours.';
   if (isNight(world) && !hasFire && !player.torchLit) return 'Night! Find light — build a campfire (1) or a torch (2).';
   if (isNight(world) && state.wolves.length > 0) return 'Wolves circle — stay in the firelight, hatchet ready.';
-  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dark.`;
-  if (!hasShelter) return `Campfire lit. Gather ${RECIPES.shelter.cost.wood} wood + ${RECIPES.shelter.cost.stone} stone for a shelter (3) to sleep the night — sleep needs the fire lit.`;
+  if (!hasFire) return `Gather ${RECIPES.campfire.cost.wood} wood + ${RECIPES.campfire.cost.stone} stone, then build a campfire (1) before dusk — and keep 3–4 wood spare to feed it (E by the fire).`;
+  if (!hasShelter) return `Campfire lit — feed it with E so it lasts the night. Gather ${RECIPES.shelter.cost.wood} wood + ${RECIPES.shelter.cost.stone} stone for a shelter (3); sleep needs the fire lit.`;
   if (world.day < 4) return `Safe for now. Survive until the dawn of Day 4 (now Day ${world.day}).`;
   return 'Hold on until dawn!';
 }

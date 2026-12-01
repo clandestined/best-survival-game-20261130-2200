@@ -117,6 +117,11 @@ export function playSound(audio, name) {
       noise(audio, 0.25, 500, 0.4);
       tone(audio, 180, 260, 0.2, 'triangle', 0.2);
       break;
+    case 'feedFire':
+      noise(audio, 0.25, 1400, 0.3);
+      tone(audio, 300, 460, 0.15, 'sine', 0.14);
+      break;
+    case 'cantFeed':
     case 'cantCraft':
       tone(audio, 160, 110, 0.14, 'square', 0.1);
       break;
