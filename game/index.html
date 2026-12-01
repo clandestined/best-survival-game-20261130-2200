@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emberfall Vale — a survival game</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d130c;
+    color: #f2ead8;
+    font-family: Georgia, 'Times New Roman', serif;
+    display: flex;
+    justify-content: center;
+    padding: 18px 0 28px;
+  }
+  #wrap { position: relative; width: 960px; }
+  #game-canvas {
+    display: block;
+    width: 960px;
+    height: 600px;
+    border: 3px solid #4a3a22;
+    border-radius: 8px;
+    background: #1d2f1e;
+    cursor: crosshair;
+  }
+  /* ---- HUD ---- */
+  #hud { position: absolute; inset: 0; pointer-events: none; font-size: 13px; }
+  .hud-panel {
+    position: absolute;
+    background: rgba(12, 18, 10, 0.72);
+    border: 1px solid rgba(242, 234, 216, 0.25);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  #hud-vitals { top: 10px; left: 10px; width: 210px; }
+  .bar-row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .bar-row .label { width: 52px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #d8cfae; }
+  .bar-track { flex: 1; height: 11px; background: rgba(0, 0, 0, 0.55); border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; transition: width 0.15s linear; }
+  #hud-health-fill { background: #7ac74f; }
+  #hud-hunger-fill { background: #e8a33d; }
+  #hud-warmth-fill { background: #f59a2e; }
+  #hud-clock-box { top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; }
+  #hud-clock {
+    position: relative; width: 44px; height: 44px; border-radius: 50%;
+    border: 2px solid #d8cfae;
+    background: linear-gradient(#2c4a6b 0 50%, #0d1526 50% 100%);
+  }
+  #hud-clock-hand {
+    position: absolute; left: 50%; top: 3px; width: 3px; height: 19px;
+    margin-left: -1.5px; background: #ffd76a; border-radius: 2px;
+    transform-origin: 50% 19px;
+  }
+  #hud-day { font-size: 14px; font-weight: bold; }
+  #hud-weather { font-size: 12px; color: #bcd3e8; }
+  #hud-objective-box { top: 10px; right: 10px; width: 250px; }
+  #hud-objective-box .cap { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #d8cfae; }
+  #hud-objective { font-size: 13px; font-style: italic; margin-top: 2px; line-height: 1.35; }
+  #hud-warning {
+    position: absolute; top: 64px; left: 50%; transform: translateX(-50%);
+    color: #ffb199; font-weight: bold; font-size: 13px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  }
+  #hud-toast {
+    position: absolute; bottom: 118px; left: 50%; transform: translateX(-50%);
+    background: rgba(12, 18, 10, 0.8); border: 1px solid rgba(242, 234, 216, 0.3);
+    border-radius: 8px; padding: 7px 14px; font-size: 14px; font-style: italic;
+    opacity: 0; transition: opacity 0.3s; white-space: nowrap;
+  }
+  #hud-toast.show { opacity: 1; }
+  #hud-bottom { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; gap: 10px; align-items: flex-end; }
+  #hud-inventory { display: flex; gap: 8px; }
+  .inv-slot {
+    width: 62px; padding: 6px 4px 5px; text-align: center;
+    background: rgba(12, 18, 10, 0.72); border: 1px solid rgba(242, 234, 216, 0.25);
+    border-radius: 8px;
+  }
+  .inv-slot .icon { font-size: 18px; }
+  .inv-slot .name { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #d8cfae; }
+  .inv-slot .count { font-size: 17px; font-weight: bold; }
+  #hud-craft { display: flex; gap: 8px; margin-left: auto; }
+  .craft-item {
+    width: 132px; padding: 6px 8px;
+    background: rgba(12, 18, 10, 0.72); border: 1px solid rgba(242, 234, 216, 0.25);
+    border-radius: 8px;
+  }
+  .craft-item .key {
+    display: inline-block; min-width: 16px; text-align: center;
+    background: #f2ead8; color: #1a2416; border-radius: 3px;
+    font-size: 11px; font-weight: bold; padding: 0 3px; margin-right: 4px;
+  }
+  .craft-item .cname { font-size: 12px; font-weight: bold; }
+  .craft-item .cost { font-size: 11px; color: #d8cfae; margin-top: 1px; }
+  .craft-item.cant { opacity: 0.45; }
+  #hud-controls {
+    position: absolute; right: 10px; bottom: 66px; text-align: right;
+    font-size: 11px; color: rgba(242, 234, 216, 0.75); line-height: 1.5;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  }
+  /* ---- overlays ---- */
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(8, 12, 8, 0.82); border-radius: 8px; padding: 30px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h1 {
+    font-size: 46px; letter-spacing: 0.12em; color: #ffd76a;
+    text-shadow: 0 2px 12px rgba(245, 154, 46, 0.5); margin-bottom: 8px;
+  }
+  .overlay h2 { font-size: 16px; font-weight: normal; font-style: italic; color: #d8cfae; margin-bottom: 18px; }
+  .overlay p { max-width: 560px; font-size: 15px; line-height: 1.55; margin-bottom: 12px; }
+  .overlay .controls {
+    font-size: 13px; line-height: 1.9; color: #c9d6b8; margin: 8px 0 18px;
+    background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 10px 22px;
+  }
+  .overlay .controls b { color: #ffd76a; }
+  .overlay .begin { font-size: 17px; color: #ffd76a; animation: pulse 1.6s infinite; }
+  .overlay .end-line { font-style: italic; }
+  .overlay .end-stats { font-size: 13px; color: #c9d6b8; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  #selftest {
+    display: none; margin-top: 14px; padding: 12px; background: #101a10;
+    border: 1px solid #3a5a3a; border-radius: 8px; color: #c9e8c9;
+    font-family: monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word;
+  }
+  #credit { margin-top: 10px; text-align: center; font-size: 12px; color: #7a8a72; font-style: italic; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game-canvas" width="960" height="600"></canvas>
+  <div id="hud">
+    <div id="hud-vitals" class="hud-panel">
+      <div class="bar-row"><span class="label">Health</span><div class="bar-track"><div id="hud-health-fill" class="bar-fill" style="width:100%"></div></div></div>
+      <div class="bar-row"><span class="label">Hunger</span><div class="bar-track"><div id="hud-hunger-fill" class="bar-fill" style="width:100%"></div></div></div>
+      <div class="bar-row"><span class="label">Warmth</span><div class="bar-track"><div id="hud-warmth-fill" class="bar-fill" style="width:100%"></div></div></div>
+    </div>
+    <div id="hud-clock-box" class="hud-panel">
+      <div id="hud-clock"><div id="hud-clock-hand"></div></div>
+      <div><div id="hud-day">Day 1 — Day</div><div id="hud-weather">☀️ Clear</div></div>
+    </div>
+    <div id="hud-objective-box" class="hud-panel">
+      <div class="cap">Warden's task</div>
+      <div id="hud-objective">Gather wood and stone — build a campfire before dark.</div>
+    </div>
+    <div id="hud-warning"></div>
+    <div id="hud-toast"></div>
+    <div id="hud-controls">WASD move · E gather / sleep<br>Click / Space hatchet · F eat berry<br>1 campfire · 2 torch · 3 shelter · M mute</div>
+    <div id="hud-bottom">
+      <div id="hud-inventory">
+        <div class="inv-slot"><div class="icon">🪵</div><div class="name">Wood</div><div class="count" id="inv-wood">0</div></div>
+        <div class="inv-slot"><div class="icon">🪨</div><div class="name">Stone</div><div class="count" id="inv-stone">0</div></div>
+        <div class="inv-slot"><div class="icon">🫐</div><div class="name">Berries</div><div class="count" id="inv-berries">0</div></div>
+        <div class="inv-slot"><div class="icon">🔥</div><div class="name">Torch</div><div class="count" id="inv-torch">—</div></div>
+      </div>
+      <div id="hud-craft">
+        <div class="craft-item cant" id="craft-campfire"><span class="key">1</span><span class="cname">Campfire</span><div class="cost"></div></div>
+        <div class="craft-item cant" id="craft-torch"><span class="key">2</span><span class="cname">Torch</span><div class="cost"></div></div>
+        <div class="craft-item cant" id="craft-shelter"><span class="key">3</span><span class="cname">Shelter</span><div class="cost"></div></div>
+      </div>
+    </div>
+  </div>
+  <div id="overlay-title" class="overlay">
+    <h1>EMBERFALL VALE</h1>
+    <h2>A survival game — gather, craft, and outlast the night</h2>
+    <p>You are Wren, the last ember-warden of a valley that forgot the sun.
+    By day, gather wood, stone and berries from the pines and the rocks.
+    Before dark, raise a campfire — its light is the only thing the
+    gloomwolves fear. Build a shelter and sleep the night away, if you dare
+    to close your eyes. Survive until the dawn of the fourth day.</p>
+    <div class="controls">
+      <b>WASD / arrows</b> — walk &nbsp;·&nbsp; <b>E</b> — gather, or sleep by a shelter at night<br>
+      <b>Click / Space</b> — swing the hatchet &nbsp;·&nbsp; <b>F</b> — eat a berry<br>
+      <b>1</b> campfire &nbsp;·&nbsp; <b>2</b> torch &nbsp;·&nbsp; <b>3</b> shelter &nbsp;·&nbsp; <b>M</b> mute
+    </div>
+    <div class="begin">Click or press Enter to begin</div>
+  </div>
+  <div id="overlay-over" class="overlay hidden">
+    <h1>The Vale Claims You</h1>
+    <p class="end-line"></p>
+    <p class="end-stats"></p>
+    <div class="begin">Press R to try again</div>
+  </div>
+  <div id="overlay-win" class="overlay hidden">
+    <h1>You Survived the Vale</h1>
+    <p class="end-line"></p>
+    <p class="end-stats"></p>
+    <div class="begin">Press R to play again</div>
+  </div>
+  <div id="selftest"></div>
+  <div id="credit">Emberfall Vale — an original game. No network, no borrowed art, no borrowed names.</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

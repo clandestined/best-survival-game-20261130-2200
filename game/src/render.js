@@ -1,0 +1,750 @@
+// Emberfall Vale — everything the eye sees: the valley, its creatures and
+// its light, drawn on one canvas, plus the HUD that lives in the DOM so its
+// text stays crisp at any size.
+
+import { FIRE, PLAYER, RECIPES, TORCH, VIEW, WORLD } from './config.js';
+import { costText } from './crafting.js';
+import { isNight, lightLevel, litFireNear, timeLabel } from './world.js';
+
+const TAU = Math.PI * 2;
+
+// An offscreen canvas the night is painted on, then cut with light.
+let lightCanvas = null;
+let lightCtx = null;
+function getLightCanvas() {
+  if (!lightCanvas) {
+    lightCanvas = document.createElement('canvas');
+    lightCanvas.width = VIEW.width;
+    lightCanvas.height = VIEW.height;
+    lightCtx = lightCanvas.getContext('2d');
+  }
+  return lightCtx;
+}
+
+/** Camera: the view follows the warden, clamped to the valley's edges. */
+export function cameraFor(state) {
+  const p = state.player;
+  const shake = state.world.shake;
+  const sx = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
+  const sy = shake > 0 ? (Math.random() - 0.5) * shake * 10 : 0;
+  return {
+    x: Math.max(0, Math.min(WORLD.width - VIEW.width, p.x - VIEW.width / 2)) + sx,
+    y: Math.max(0, Math.min(WORLD.height - VIEW.height, p.y - VIEW.height / 2)) + sy,
+  };
+}
+
+/** Draw the whole world for one frame. */
+export function drawWorld(ctx, state) {
+  const { world, player } = state;
+  const cam = cameraFor(state);
+  const light = lightLevel(world);
+  const night = isNight(world);
+
+  // Ground: a deep moss green, with darker meadow patches.
+  ctx.fillStyle = night ? '#1d2f1e' : '#3f6b35';
+  ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  ctx.save();
+  ctx.translate(-cam.x, -cam.y);
+  drawMeadow(ctx, world, night);
+  drawPond(ctx, world, night);
+  drawStones(ctx, world, night);
+  drawTufts(ctx, world, cam, night);
+
+  // Everything that stands on the ground, painted back to front.
+  const drawables = [];
+  for (const t of world.trees) drawables.push({ y: t.y + 10, draw: () => drawTree(ctx, t, night) });
+  for (const r of world.rocks) drawables.push({ y: r.y + 8, draw: () => drawRock(ctx, r, night) });
+  for (const b of world.bushes) drawables.push({ y: b.y + 6, draw: () => drawBush(ctx, b, night) });
+  for (const s of world.structures) {
+    drawables.push({ y: s.y + 10, draw: () => drawStructure(ctx, s, night) });
+  }
+  for (const w of state.wolves) drawables.push({ y: w.y + 8, draw: () => drawWolf(ctx, w, night) });
+  drawables.push({ y: player.y + 10, draw: () => drawPlayer(ctx, state, night) });
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.draw();
+
+  drawParticles(ctx, world);
+  drawFloats(ctx, world, cam);
+  ctx.restore();
+
+  // Light: the night, with holes cut where fire and torch burn.
+  drawLighting(ctx, state, cam, light);
+  // Weather and hurt feedback sit above the light.
+  if (world.raining) drawRain(ctx, state.frame);
+  if (player.hurtFlash > 0) {
+    ctx.fillStyle = `rgba(180, 20, 20, ${(player.hurtFlash * 0.22).toFixed(3)})`;
+    ctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  }
+  drawWolfMarkers(ctx, state, cam);
+  drawGatherRing(ctx, state, cam);
+}
+
+function drawMeadow(ctx, world, night) {
+  // Soft darker patches, placed by the seed through the tuft list's tail.
+  ctx.fillStyle = night ? '#243d24' : '#4a7a3c';
+  for (let i = 0; i < world.tufts.length; i += 7) {
+    const t = world.tufts[i];
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y, 46, 30, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.fillStyle = night ? '#2a4a28' : '#557f43';
+  for (let i = 3; i < world.tufts.length; i += 11) {
+    const t = world.tufts[i];
+    ctx.beginPath();
+    ctx.ellipse(t.x, t.y, 30, 20, 0, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawPond(ctx, world, night) {
+  const p = world.pond;
+  ctx.fillStyle = night ? '#16324a' : '#2e6f8e';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = night ? '#1d4260' : '#3d8ab0';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, p.rx - 16, p.ry - 12, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = night ? 'rgba(140, 190, 220, 0.25)' : 'rgba(200, 235, 250, 0.5)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i += 1) {
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, p.rx * (0.35 + i * 0.22), p.ry * (0.35 + i * 0.22), 0, 0.2, Math.PI * 1.2);
+    ctx.stroke();
+  }
+}
+
+function drawStones(ctx, world, night) {
+  for (const s of world.stones) {
+    ctx.fillStyle = night ? '#4a4f52' : '#7d838a';
+    ctx.beginPath();
+    ctx.ellipse(s.x, s.y, 12, 26, 0.1, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = night ? '#5d6367' : '#9399a0';
+    ctx.beginPath();
+    ctx.ellipse(s.x - 3, s.y - 8, 7, 14, 0.1, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawTufts(ctx, world, cam, night) {
+  for (const t of world.tufts) {
+    if (t.x < cam.x - 20 || t.x > cam.x + VIEW.width + 20 || t.y < cam.y - 20 || t.y > cam.y + VIEW.height + 20) continue;
+    if (t.kind === 'grass') {
+      ctx.strokeStyle = night ? '#33502e' : '#5d8f47';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(t.x - 4, t.y);
+      ctx.lineTo(t.x - 6, t.y - 9);
+      ctx.moveTo(t.x, t.y);
+      ctx.lineTo(t.x, t.y - 11);
+      ctx.moveTo(t.x + 4, t.y);
+      ctx.lineTo(t.x + 6, t.y - 8);
+      ctx.stroke();
+    } else if (t.kind === 'flower') {
+      ctx.fillStyle = night ? '#6b4a7a' : '#c96a9b';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y - 6, 3.5, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = night ? '#33502e' : '#4e7d3c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(t.x, t.y);
+      ctx.lineTo(t.x, t.y - 6);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = night ? '#7a5a52' : '#c98a6b';
+      ctx.beginPath();
+      ctx.arc(t.x, t.y - 3, 5, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = night ? '#8a6a5c' : '#e8b48f';
+      ctx.fillRect(t.x - 2, t.y - 3, 4, 6);
+    }
+  }
+}
+
+function drawTree(ctx, tree, night) {
+  if (tree.hits <= 0) {
+    // A stump where a pine stood.
+    ctx.fillStyle = night ? '#4a3826' : '#7a5a38';
+    ctx.beginPath();
+    ctx.ellipse(tree.x, tree.y, 14 * tree.size, 8 * tree.size, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = night ? '#5d4830' : '#9a7648';
+    ctx.beginPath();
+    ctx.ellipse(tree.x, tree.y, 9 * tree.size, 5 * tree.size, 0, 0, TAU);
+    ctx.fill();
+    return;
+  }
+  const s = tree.size;
+  ctx.fillStyle = night ? '#3a2c1e' : '#6b4a2c';
+  ctx.fillRect(tree.x - 5 * s, tree.y - 6, 10 * s, 22);
+  const greens = night
+    ? ['#1e3a22', '#24492a', '#2a5531']
+    : ['#2c5a2e', '#35703a', '#3f8446'];
+  for (let i = 0; i < 3; i += 1) {
+    ctx.fillStyle = greens[i];
+    const w = (34 - i * 8) * s;
+    const y = tree.y - 14 - i * 16 * s;
+    ctx.beginPath();
+    ctx.moveTo(tree.x - w / 2, y + 14 * s);
+    ctx.lineTo(tree.x, y - 16 * s);
+    ctx.lineTo(tree.x + w / 2, y + 14 * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Hit marks: the trunk pales as it is chopped.
+  if (tree.hits < tree.maxHits) {
+    ctx.strokeStyle = '#e8d8a8';
+    ctx.lineWidth = 2;
+    const n = tree.maxHits - tree.hits;
+    for (let i = 0; i < n; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(tree.x - 6 + i * 4, tree.y + 2);
+      ctx.lineTo(tree.x + 2 + i * 3, tree.y + 10);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawRock(ctx, rock, night) {
+  if (rock.hits <= 0) {
+    ctx.fillStyle = night ? '#3c4045' : '#6a6f75';
+    ctx.beginPath();
+    ctx.ellipse(rock.x, rock.y, 16 * rock.size, 8 * rock.size, 0, 0, TAU);
+    ctx.fill();
+    return;
+  }
+  const s = rock.size;
+  ctx.fillStyle = night ? '#4a4e54' : '#8a8f96';
+  ctx.beginPath();
+  ctx.moveTo(rock.x - 20 * s, rock.y + 8);
+  ctx.lineTo(rock.x - 12 * s, rock.y - 16 * s);
+  ctx.lineTo(rock.x + 6 * s, rock.y - 20 * s);
+  ctx.lineTo(rock.x + 20 * s, rock.y - 4);
+  ctx.lineTo(rock.x + 14 * s, rock.y + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = night ? '#5d6167' : '#a8adb4';
+  ctx.beginPath();
+  ctx.moveTo(rock.x - 12 * s, rock.y - 16 * s);
+  ctx.lineTo(rock.x + 6 * s, rock.y - 20 * s);
+  ctx.lineTo(rock.x + 2 * s, rock.y - 6);
+  ctx.closePath();
+  ctx.fill();
+  // Sparkle: the stone still holds ore.
+  if (rock.hits < rock.maxHits) {
+    ctx.fillStyle = '#ffd76a';
+    ctx.beginPath();
+    ctx.arc(rock.x + 6 * s, rock.y - 8 * s, 2.5, 0, TAU);
+    ctx.fill();
+  }
+}
+
+function drawBush(ctx, bush, night) {
+  const s = bush.size;
+  ctx.fillStyle = night ? '#243d24' : '#3d7a33';
+  ctx.beginPath();
+  ctx.arc(bush.x - 10 * s, bush.y, 12 * s, 0, TAU);
+  ctx.arc(bush.x + 10 * s, bush.y, 12 * s, 0, TAU);
+  ctx.arc(bush.x, bush.y - 8 * s, 13 * s, 0, TAU);
+  ctx.fill();
+  if (bush.hits > 0) {
+    ctx.fillStyle = night ? '#8a2f3c' : '#d94f5c';
+    for (let i = 0; i < 3; i += 1) {
+      const bx = bush.x - 12 * s + i * 11 * s;
+      ctx.beginPath();
+      ctx.arc(bx, bush.y - 8 * s + (i % 2) * 6, 3.4, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+function drawStructure(ctx, s, night) {
+  if (s.kind === 'campfire') {
+    // Stone ring.
+    ctx.fillStyle = night ? '#4a4e54' : '#8a8f96';
+    for (let i = 0; i < 7; i += 1) {
+      const a = (i / 7) * TAU;
+      ctx.beginPath();
+      ctx.arc(s.x + Math.cos(a) * 18, s.y + Math.sin(a) * 10, 5, 0, TAU);
+      ctx.fill();
+    }
+    // Log cross.
+    ctx.strokeStyle = night ? '#3a2c1e' : '#6b4a2c';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(s.x - 10, s.y + 4);
+    ctx.lineTo(s.x + 10, s.y - 4);
+    ctx.moveTo(s.x + 10, s.y + 4);
+    ctx.lineTo(s.x - 10, s.y - 4);
+    ctx.stroke();
+    if (s.lit) {
+      // Flame: three tongues that flicker with the fire's own clock.
+      const f = Math.sin(s.flame) * 2;
+      const tongues = [
+        { w: 12, h: 26, c: '#e8641e' },
+        { w: 8, h: 19, c: '#f59a2e' },
+        { w: 4.5, h: 12, c: '#ffd76a' },
+      ];
+      for (const t of tongues) {
+        ctx.fillStyle = t.c;
+        ctx.beginPath();
+        ctx.ellipse(s.x + f * 0.4, s.y - 8 - t.h / 2, t.w / 2, t.h / 2 + Math.sin(s.flame * 1.3) * 1.5, 0, 0, TAU);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = '#2c2c2c';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y - 4, 5, 0, TAU);
+      ctx.fill();
+    }
+    return;
+  }
+  // Lean-to shelter: a slanted roof of woven branches on two posts.
+  ctx.fillStyle = night ? '#2c2418' : '#5d4426';
+  ctx.fillRect(s.x - 34, s.y - 34, 6, 40);
+  ctx.fillRect(s.x + 28, s.y - 34, 6, 40);
+  ctx.fillStyle = night ? '#3a2f1c' : '#7a5c34';
+  ctx.beginPath();
+  ctx.moveTo(s.x - 42, s.y + 6);
+  ctx.lineTo(s.x - 36, s.y - 40);
+  ctx.lineTo(s.x + 42, s.y - 30);
+  ctx.lineTo(s.x + 42, s.y + 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = night ? '#241c10' : '#4a3618';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i += 1) {
+    ctx.beginPath();
+    ctx.moveTo(s.x - 40 + i * 20, s.y - 4);
+    ctx.lineTo(s.x - 34 + i * 20, s.y - 38 + i * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = night ? '#4a3a24' : '#a8874f';
+  ctx.beginPath();
+  ctx.ellipse(s.x, s.y + 6, 30, 6, 0, 0, TAU);
+  ctx.fill();
+}
+
+function drawWolf(ctx, wolf, night) {
+  const flash = wolf.flash > 0;
+  const body = flash ? '#e8e8e8' : night ? '#232028' : '#3a3442';
+  const dark = flash ? '#ffffff' : night ? '#17141c' : '#2c2733';
+  const dx = wolf.lungeX || 0;
+  const dy = wolf.lungeY || 0;
+  const leaning = wolf.state === 'lunge' ? 1 : 0;
+  ctx.save();
+  ctx.translate(wolf.x + dx * leaning * 6, wolf.y + dy * leaning * 6);
+  // Tail.
+  ctx.strokeStyle = body;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-14, -2);
+  ctx.quadraticCurveTo(-26, -8, -24, -16);
+  ctx.stroke();
+  // Body, with a faint rim so the silhouette reads against dark ground.
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 22, 12, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = night ? 'rgba(150, 140, 180, 0.55)' : 'rgba(0, 0, 0, 0.25)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // Head, facing the warden: wolves always face their prey.
+  const face = Math.atan2(wolf.faceY ?? 0, wolf.faceX ?? 1);
+  const hx = Math.cos(face) * 20;
+  const hy = Math.sin(face) * 10;
+  ctx.fillStyle = dark;
+  ctx.beginPath();
+  ctx.moveTo(hx - 8, hy - 8);
+  ctx.lineTo(hx - 12, hy - 20);
+  ctx.lineTo(hx - 2, hy - 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(hx + 8, hy - 8);
+  ctx.lineTo(hx + 12, hy - 20);
+  ctx.lineTo(hx + 2, hy - 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.ellipse(hx, hy, 11, 9, 0, 0, TAU);
+  ctx.fill();
+  // Snout.
+  ctx.fillStyle = dark;
+  ctx.beginPath();
+  ctx.ellipse(hx + Math.cos(face) * 9, hy + Math.sin(face) * 6, 5, 4, face, 0, TAU);
+  ctx.fill();
+  // Eyes: amber, glowing in the dark — the first thing you see at night.
+  const eyeGlow = night ? 1 : 0.6;
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 190, 60, 0.95)';
+  ctx.shadowBlur = night ? 10 : 4;
+  ctx.fillStyle = `rgba(255, 190, 60, ${eyeGlow})`;
+  const ex = Math.cos(face + Math.PI / 2);
+  const ey = Math.sin(face + Math.PI / 2);
+  ctx.beginPath();
+  ctx.arc(hx + ex * 4 - Math.cos(face) * 1, hy + ey * 4 - 1, 3.6, 0, TAU);
+  ctx.arc(hx - ex * 4 - Math.cos(face) * 1, hy - ey * 4 - 1, 3.6, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  // Legs, mid-stride when moving.
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = 4;
+  const stride = wolf.state === 'stalk' || wolf.state === 'lunge' ? Math.sin(wolf.stateT * 14) * 4 : 0;
+  ctx.beginPath();
+  ctx.moveTo(-8, 8);
+  ctx.lineTo(-8 + stride, 16);
+  ctx.moveTo(8, 8);
+  ctx.lineTo(8 - stride, 16);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlayer(ctx, state, night) {
+  const p = state.player;
+  const bob = p.moving ? Math.sin(p.walkPhase) * 2 : 0;
+  const cloak = night ? '#2e6b6b' : '#3fa7a0';
+  const cloakDark = night ? '#1e4a4a' : '#2c7a74';
+  ctx.save();
+  ctx.translate(p.x, p.y + bob * 0.4);
+  // Shadow.
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.beginPath();
+  ctx.ellipse(0, 14, 16, 6, 0, 0, TAU);
+  ctx.fill();
+  // Torch flame in the off hand, when lit.
+  if (p.torchLit) {
+    ctx.strokeStyle = '#6b4a2c';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-14, 2);
+    ctx.lineTo(-18, -12);
+    ctx.stroke();
+    ctx.fillStyle = '#f59a2e';
+    ctx.beginPath();
+    ctx.ellipse(-18, -16, 4, 7 + Math.sin(state.frame * 0.3) * 1.5, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = '#ffd76a';
+    ctx.beginPath();
+    ctx.ellipse(-18, -15, 2, 4, 0, 0, TAU);
+    ctx.fill();
+  }
+  // Cloak.
+  ctx.fillStyle = cloak;
+  ctx.beginPath();
+  ctx.moveTo(0, -16);
+  ctx.quadraticCurveTo(14, -6, 12, 12);
+  ctx.lineTo(-12, 12);
+  ctx.quadraticCurveTo(-14, -6, 0, -16);
+  ctx.fill();
+  ctx.fillStyle = cloakDark;
+  ctx.beginPath();
+  ctx.moveTo(-12, 12);
+  ctx.lineTo(-4, 12);
+  ctx.lineTo(-6, -4);
+  ctx.lineTo(-12, -2);
+  ctx.closePath();
+  ctx.fill();
+  // Hood and face.
+  ctx.fillStyle = cloakDark;
+  ctx.beginPath();
+  ctx.arc(0, -14, 10, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#f2c89b';
+  ctx.beginPath();
+  ctx.arc(p.facing * 2, -13, 6.5, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = '#20242a';
+  ctx.beginPath();
+  ctx.arc(p.facing * 4.5, -14, 1.6, 0, TAU);
+  ctx.arc(p.facing * 0.5, -14, 1.6, 0, TAU);
+  ctx.fill();
+  // Hatchet: idle at the side, sweeping when swung.
+  const swing = p.swingT > 0 ? (0.28 - p.swingT) / 0.28 : 0;
+  const armAngle = swing > 0 ? -1.2 + swing * 2.4 : 0.5;
+  const hx = Math.cos(armAngle * p.facing) * 18 * p.facing;
+  const hy = -2 + Math.sin(armAngle) * 10;
+  ctx.strokeStyle = '#6b4a2c';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(p.facing * 8, 0);
+  ctx.lineTo(hx, hy);
+  ctx.stroke();
+  // Axe head: a small steel wedge, not a ball.
+  ctx.fillStyle = '#c8ccd2';
+  ctx.save();
+  ctx.translate(hx + p.facing * 5, hy - 4);
+  ctx.rotate(armAngle * 0.4);
+  ctx.beginPath();
+  ctx.moveTo(-2, -7);
+  ctx.lineTo(8, -4);
+  ctx.lineTo(8, 4);
+  ctx.lineTo(-2, 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Swing swoosh.
+  if (swing > 0 && swing < 0.8) {
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.8 - swing) * 0.7})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, -0.9 * p.facing, 0.9 * p.facing);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawParticles(ctx, world) {
+  for (const p of world.particles) {
+    if (p.kind === 'ember') {
+      ctx.fillStyle = `rgba(245, 154, 46, ${Math.max(0, p.life)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.5, 0, TAU);
+      ctx.fill();
+    } else if (p.kind === 'firefly') {
+      ctx.fillStyle = `rgba(200, 255, 120, ${0.4 + 0.5 * Math.abs(Math.sin(p.life * 4))})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2, 0, TAU);
+      ctx.fill();
+    } else if (p.kind === 'leaf') {
+      ctx.fillStyle = 'rgba(140, 190, 90, 0.8)';
+      ctx.fillRect(p.x, p.y, 4, 2);
+    } else if (p.kind === 'hit') {
+      ctx.fillStyle = `rgba(255, 240, 160, ${Math.max(0, p.life * 2)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3, 0, TAU);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2, 0, TAU);
+      ctx.fill();
+    }
+  }
+}
+
+function drawFloats(ctx, world, cam) {
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.textAlign = 'center';
+  for (const f of world.floats) {
+    ctx.fillStyle = `rgba(255, 240, 190, ${Math.min(1, f.life)})`;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+}
+
+function drawLighting(ctx, state, cam, light) {
+  const { world, player } = state;
+  const night = isNight(world);
+  if (light >= 0.97 && !night) return;
+  const lctx = getLightCanvas();
+  const darkness = night ? 0.86 : (1 - light) * 0.86;
+  lctx.clearRect(0, 0, VIEW.width, VIEW.height);
+  lctx.globalCompositeOperation = 'source-over';
+  lctx.fillStyle = `rgba(8, 12, 28, ${darkness.toFixed(3)})`;
+  lctx.fillRect(0, 0, VIEW.width, VIEW.height);
+  // Cut holes of light: campfires, the torch, the warden, and a little moon.
+  lctx.globalCompositeOperation = 'destination-out';
+  const hole = (wx, wy, radius, strength) => {
+    const sx = wx - cam.x;
+    const sy = wy - cam.y;
+    if (sx < -radius || sx > VIEW.width + radius || sy < -radius || sy > VIEW.height + radius) return;
+    const g = lctx.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius);
+    g.addColorStop(0, `rgba(0, 0, 0, ${strength})`);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    lctx.fillStyle = g;
+    lctx.beginPath();
+    lctx.arc(sx, sy, radius, 0, TAU);
+    lctx.fill();
+  };
+  for (const s of world.structures) {
+    if (s.kind === 'campfire' && s.lit) {
+      hole(s.x, s.y, FIRE.lightRadius * (0.94 + Math.sin(s.flame) * 0.05), 0.96);
+    }
+  }
+  if (player.torchLit) hole(player.x, player.y, TORCH.lightRadius, 0.9);
+  hole(player.x, player.y, 90, 0.5);
+  if (night) hole(player.x, player.y, 220, 0.18);
+  ctx.drawImage(lightCanvas, 0, 0);
+  // Warm glow over the fires, so the light feels like firelight.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const s of world.structures) {
+    if (s.kind === 'campfire' && s.lit) {
+      const sx = s.x - cam.x;
+      const sy = s.y - cam.y;
+      const g = ctx.createRadialGradient(sx, sy, 8, sx, sy, 130);
+      g.addColorStop(0, 'rgba(245, 140, 40, 0.20)');
+      g.addColorStop(1, 'rgba(245, 140, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 130, 0, TAU);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawRain(ctx, frame) {
+  ctx.strokeStyle = 'rgba(180, 210, 235, 0.4)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < 90; i += 1) {
+    const seed = (i * 137.5 + frame * 7) % 1000;
+    const x = (seed * 1.7) % (VIEW.width + 40) - 20;
+    const y = (seed * 2.3 + frame * 22) % (VIEW.height + 30) - 15;
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - 4, y + 14);
+  }
+  ctx.stroke();
+}
+
+/** Red eye markers at the screen edge for wolves the camera cannot see. */
+function drawWolfMarkers(ctx, state, cam) {
+  const { player } = state;
+  for (const wolf of state.wolves) {
+    const sx = wolf.x - cam.x;
+    const sy = wolf.y - cam.y;
+    if (sx > -20 && sx < VIEW.width + 20 && sy > -20 && sy < VIEW.height + 20) continue;
+    const cx = Math.max(24, Math.min(VIEW.width - 24, sx));
+    const cy = Math.max(24, Math.min(VIEW.height - 24, sy));
+    const pulse = 0.6 + 0.4 * Math.sin(state.frame * 0.15);
+    ctx.fillStyle = `rgba(255, 60, 40, ${pulse})`;
+    ctx.beginPath();
+    ctx.arc(cx - 5, cy, 3, 0, TAU);
+    ctx.arc(cx + 5, cy, 3, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 240, 200, 0.9)';
+    ctx.font = 'bold 11px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('!', cx, cy - 12);
+  }
+  // Distance readout to the nearest wolf, when any is near.
+  let nearest = null;
+  let nearestD = Infinity;
+  for (const wolf of state.wolves) {
+    const d = Math.hypot(wolf.x - player.x, wolf.y - player.y);
+    if (d < nearestD) {
+      nearestD = d;
+      nearest = wolf;
+    }
+  }
+  if (nearest && nearestD < 480) {
+    ctx.fillStyle = 'rgba(255, 90, 60, 0.95)';
+    ctx.font = 'bold 12px Georgia, serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`🐺 ${Math.round(nearestD)}m — ${nearest.state === 'lunge' ? 'IT LUNGES!' : 'eyes in the dark'}`, 14, VIEW.height - 86);
+  }
+}
+
+/** The gathering progress ring over the node being worked. */
+function drawGatherRing(ctx, state, cam) {
+  const p = state.player;
+  if (!p.gatherTarget || p.gatherProgress <= 0) return;
+  const t = p.gatherTarget;
+  const sx = t.x - cam.x;
+  const sy = t.y - cam.y - 34;
+  ctx.strokeStyle = 'rgba(255, 240, 190, 0.95)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 13, -Math.PI / 2, -Math.PI / 2 + TAU * p.gatherProgress);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 13, -Math.PI / 2 + TAU * p.gatherProgress, -Math.PI / 2 + TAU);
+  ctx.stroke();
+}
+
+// ---- HUD (DOM) ----
+
+/** Write the game's state into the HUD elements. Called every frame. */
+export function updateHUD(state) {
+  const { player, world } = state;
+  const $ = (id) => document.getElementById(id);
+  const setBar = (id, value) => {
+    const el = $(id);
+    if (!el) return;
+    el.style.width = `${Math.max(0, Math.min(100, value)).toFixed(1)}%`;
+  };
+  setBar('hud-health-fill', player.health);
+  setBar('hud-hunger-fill', player.hunger);
+  setBar('hud-warmth-fill', player.warmth);
+  const healthFill = $('hud-health-fill');
+  if (healthFill) healthFill.style.background = player.health < 30 ? '#d94f5c' : '#7ac74f';
+  const warmthFill = $('hud-warmth-fill');
+  if (warmthFill) warmthFill.style.background = player.warmth < 30 ? '#5aa9e6' : '#f59a2e';
+
+  const dayEl = $('hud-day');
+  if (dayEl) dayEl.textContent = `Day ${world.day} — ${timeLabel(world)}`;
+  const clockEl = $('hud-clock-hand');
+  if (clockEl) {
+    const angle = world.cycle * 360;
+    clockEl.style.transform = `rotate(${angle.toFixed(1)}deg)`;
+  }
+  const rainEl = $('hud-weather');
+  if (rainEl) rainEl.textContent = world.raining ? '🌧 Rain' : isNight(world) ? '🌙 Night' : '☀️ Clear';
+
+  const setCount = (id, n) => {
+    const el = $(id);
+    if (el) el.textContent = String(n);
+  };
+  setCount('inv-wood', player.inv.wood);
+  setCount('inv-stone', player.inv.stone);
+  setCount('inv-berries', player.inv.berries);
+  const torchEl = $('inv-torch');
+  if (torchEl) torchEl.textContent = player.torchLit ? 'Lit 🔥' : '—';
+
+  // Crafting bar: costs, affordability, and the key for each recipe.
+  for (const [key, recipe] of Object.entries(RECIPES)) {
+    const el = $(`craft-${key}`);
+    if (!el) continue;
+    const afford = Object.entries(recipe.cost).every(([item, n]) => (player.inv[item] ?? 0) >= n);
+    el.classList.toggle('cant', !afford);
+    const costEl = el.querySelector('.cost');
+    if (costEl) costEl.textContent = costText(key);
+  }
+
+  const objEl = $('hud-objective');
+  if (objEl) objEl.textContent = state.objective;
+
+  // Low-stat warnings, so the player notices before it is too late.
+  const warnEl = $('hud-warning');
+  if (warnEl) {
+    let warn = '';
+    if (player.dead) warn = '';
+    else if (player.hunger < 25) warn = '⚠ Hungry — press F to eat a berry';
+    else if (player.warmth < 25 && isNight(world)) warn = '⚠ Freezing — get to your campfire!';
+    else if (state.wolves.length > 0 && isNight(world)) warn = '⚠ Wolves are hunting — stay in the light!';
+    warnEl.textContent = warn;
+  }
+}
+
+/** Show a toast message under the HUD for a few seconds. */
+export function showToast(text) {
+  const el = document.getElementById('hud-toast');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove('show'), 3600);
+}
+
+/** The objective line: what the warden should do next. */
+export function objectiveFor(state) {
+  const { player, world } = state;
+  const hasFire = world.structures.some((s) => s.kind === 'campfire' && s.lit);
+  const hasShelter = world.structures.some((s) => s.kind === 'shelter');
+  if (player.dead) return 'The vale claims another warden… Press R to try again.';
+  if (state.won) return 'You survived Emberfall Vale! The dawn is yours.';
+  if (isNight(world) && !hasFire && !player.torchLit) return 'Night! Find light — build a campfire (1) or a torch (2).';
+  if (isNight(world) && state.wolves.length > 0) return 'Wolves circle — stay in the firelight, hatchet ready.';
+  if (!hasFire) return 'Gather 5 wood + 3 stone, then build a campfire (1) before dark.';
+  if (!hasShelter) return 'Campfire lit. Gather 10 wood + 4 stone for a shelter (3) to sleep the night.';
+  if (world.day < 4) return `Safe for now. Survive until the dawn of Day 4 (now Day ${world.day}).`;
+  return 'Hold on until dawn!';
+}
